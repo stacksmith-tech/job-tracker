@@ -1,0 +1,100 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireUserId } from "@/lib/current-user";
+import { prisma } from "@/lib/db";
+import {
+  deleteResumeFile,
+  identifyResume,
+  MAX_RESUME_BYTES,
+  newStoredName,
+  RESUME_ERROR,
+  writeResumeFile,
+} from "@/lib/resume-storage";
+
+export type ResumeActionState = {
+  error?: string;
+};
+
+function revalidateResume() {
+  revalidatePath("/settings/resume");
+  revalidatePath("/applications");
+  revalidatePath("/applications/new");
+  revalidatePath("/applications/board");
+}
+
+export async function uploadResume(
+  _prev: ResumeActionState,
+  formData: FormData
+): Promise<ResumeActionState> {
+  const userId = await requireUserId();
+  const file = formData.get("file");
+
+  if (!(file instanceof File) || file.size === 0) {
+    return { error: "Choose a PDF or Word (.docx) file to upload." };
+  }
+
+  if (file.size > MAX_RESUME_BYTES) {
+    return { error: RESUME_ERROR };
+  }
+
+  const fileName = file.name || "resume";
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const identified = identifyResume(fileName, file.type, buffer);
+  if ("error" in identified) {
+    return { error: identified.error };
+  }
+
+  const storedName = newStoredName(identified.kind);
+  await writeResumeFile(userId, storedName, buffer);
+
+  const existing = await prisma.resume.findUnique({
+    where: { userId },
+  });
+
+  try {
+    if (existing) {
+      await prisma.resume.update({
+        where: { id: existing.id },
+        data: {
+          fileName,
+          storedName,
+          mimeType: identified.mimeType,
+          sizeBytes: buffer.length,
+        },
+      });
+      await deleteResumeFile(userId, existing.storedName);
+    } else {
+      await prisma.resume.create({
+        data: {
+          userId,
+          fileName,
+          storedName,
+          mimeType: identified.mimeType,
+          sizeBytes: buffer.length,
+        },
+      });
+    }
+  } catch {
+    await deleteResumeFile(userId, storedName);
+    return {
+      error: "Could not save the resume. Check the database and try again.",
+    };
+  }
+
+  revalidateResume();
+  return {};
+}
+
+export async function deleteResume() {
+  const userId = await requireUserId();
+  const existing = await prisma.resume.findUnique({
+    where: { userId },
+  });
+
+  if (!existing) return;
+
+  await prisma.resume.delete({ where: { id: existing.id } });
+  await deleteResumeFile(userId, existing.storedName);
+  revalidateResume();
+}

@@ -1,0 +1,163 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  createApplication,
+  deleteApplication,
+  updateApplication,
+  updateApplicationStatus,
+} from "@/app/actions/applications";
+import { importApplications } from "@/app/actions/import-applications";
+import { listApplicationRecords } from "@/lib/applications-store";
+import { prisma } from "@/lib/db";
+import { mockUserId } from "../vitest.setup";
+
+const USER_A = "user_A";
+const USER_B = "user_B";
+
+function applicationForm(fields: Record<string, string>) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    form.set(key, value);
+  }
+  return form;
+}
+
+async function swallowRedirect(work: Promise<unknown>) {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof Error && error.message === "NEXT_REDIRECT") return;
+    throw error;
+  }
+}
+
+async function seedOwned(userId: string, company: string) {
+  return prisma.application.create({
+    data: {
+      userId,
+      company,
+      role: "Engineer",
+      status: "WISHLIST",
+    },
+  });
+}
+
+describe("per-user application isolation", () => {
+  beforeEach(() => {
+    mockUserId.mockImplementation(async () => USER_A);
+  });
+
+  it("create assigns userId from auth, not from client input", async () => {
+    const form = applicationForm({
+      company: "Acme",
+      role: "Engineer",
+      status: "WISHLIST",
+      userId: USER_B,
+    });
+    await swallowRedirect(createApplication({}, form));
+
+    const rows = await prisma.application.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.userId).toBe(USER_A);
+    expect(rows[0]?.company).toBe("Acme");
+  });
+
+  it("findMany / list returns only the current user’s rows", async () => {
+    await seedOwned(USER_A, "Mine");
+    await seedOwned(USER_B, "Theirs");
+
+    const mine = await listApplicationRecords(USER_A);
+    expect(mine.map((row) => row.company)).toEqual(["Mine"]);
+  });
+
+  it("update with another user’s application id does not change their row", async () => {
+    const theirs = await seedOwned(USER_B, "KeepMe");
+    const form = applicationForm({
+      company: "Hacked",
+      role: "Engineer",
+      status: "APPLIED",
+    });
+
+    const result = await updateApplication(theirs.id, {}, form);
+    expect(result.error).toBeTruthy();
+
+    const still = await prisma.application.findUnique({ where: { id: theirs.id } });
+    expect(still?.company).toBe("KeepMe");
+    expect(still?.userId).toBe(USER_B);
+    expect(still?.status).toBe("WISHLIST");
+  });
+
+  it("delete with another user’s id leaves their row in place", async () => {
+    const theirs = await seedOwned(USER_B, "KeepMe");
+    await swallowRedirect(deleteApplication(theirs.id));
+
+    const still = await prisma.application.findUnique({ where: { id: theirs.id } });
+    expect(still).not.toBeNull();
+    expect(still?.company).toBe("KeepMe");
+  });
+
+  it("updateStatus with another user’s id does not change their status", async () => {
+    const theirs = await seedOwned(USER_B, "KeepMe");
+    await expect(
+      updateApplicationStatus(theirs.id, "OFFER")
+    ).rejects.toThrow("Application not found.");
+
+    const still = await prisma.application.findUnique({ where: { id: theirs.id } });
+    expect(still?.status).toBe("WISHLIST");
+  });
+
+  it("import without auth is rejected", async () => {
+    mockUserId.mockImplementation(async () => {
+      throw new Error("Unauthorized");
+    });
+    const form = new FormData();
+    form.set(
+      "file",
+      new File(
+        ["company,role,status\nAuthless,Eng,WISHLIST\n"],
+        "apps.csv",
+        { type: "text/csv" }
+      )
+    );
+
+    await expect(importApplications({}, form)).rejects.toThrow("Unauthorized");
+    expect(await prisma.application.count()).toBe(0);
+  });
+
+  it("import row with id belonging to user B does not modify B’s row", async () => {
+    const theirs = await seedOwned(USER_B, "KeepMe");
+    const csv = [
+      "id,company,role,status",
+      `${theirs.id},Stolen,Engineer,APPLIED`,
+    ].join("\n");
+    const form = new FormData();
+    form.set("file", new File([csv], "apps.csv", { type: "text/csv" }));
+
+    const result = await importApplications({}, form);
+    expect(result.updated).toBe(0);
+    expect(result.skipped).toBe(1);
+    expect(result.errors?.[0]?.reason).toMatch(/another user/i);
+
+    const still = await prisma.application.findUnique({ where: { id: theirs.id } });
+    expect(still?.company).toBe("KeepMe");
+    expect(still?.userId).toBe(USER_B);
+  });
+
+  it("import without id creates rows for user A only", async () => {
+    const form = new FormData();
+    form.set(
+      "file",
+      new File(
+        ["company,role,status\nNewCo,Engineer,WISHLIST\n"],
+        "apps.csv",
+        { type: "text/csv" }
+      )
+    );
+
+    const result = await importApplications({}, form);
+    expect(result.created).toBe(1);
+    const rows = await prisma.application.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.userId).toBe(USER_A);
+    expect(rows[0]?.company).toBe("NewCo");
+  });
+});

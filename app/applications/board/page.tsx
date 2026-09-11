@@ -1,0 +1,149 @@
+import Link from "next/link";
+import { BoardStatusButtons } from "@/components/board-status-buttons";
+import { DeleteApplicationButton } from "@/components/delete-application-button";
+import { VisitLink } from "@/components/visit-link";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import {
+  APPLICATION_STATUSES,
+  formatApplicationDate,
+  statusBadgeClass,
+  statusLabel,
+  statusVariant,
+} from "@/lib/application-status";
+import { requireUserId } from "@/lib/current-user";
+import { prisma } from "@/lib/db";
+import type { Application, ApplicationStatus } from "@prisma/client";
+
+export const dynamic = "force-dynamic";
+
+export default async function ApplicationsBoardPage() {
+  const userId = await requireUserId();
+  const applications = await prisma.application.findMany({
+    where: { userId },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  const grouped = Object.fromEntries(
+    APPLICATION_STATUSES.map((status) => [
+      status,
+      applications.filter((application) => application.status === status),
+    ])
+  ) as Record<ApplicationStatus, Application[]>;
+
+  return (
+    <main className="mx-auto flex w-full max-w-[90rem] flex-1 flex-col gap-6 p-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Board</h1>
+          <p className="text-sm text-muted-foreground">
+            Move cards between statuses. Visit opens the posting; Edit opens
+            details.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {applications.length > 0 ? (
+            <a
+              href="/applications/export"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Export CSV
+            </a>
+          ) : null}
+          <Link href="/applications/new" className={buttonVariants()}>
+            Add application
+          </Link>
+        </div>
+      </div>
+
+      {applications.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed py-16 text-center">
+          <p className="font-medium">No applications yet</p>
+          <p className="text-sm text-muted-foreground">
+            Add one to see it on the board.
+          </p>
+          <Link href="/applications/new" className={buttonVariants()}>
+            Add your first application
+          </Link>
+        </div>
+      ) : null}
+
+      <div className="grid auto-cols-[minmax(16rem,1fr)] grid-flow-col gap-4 overflow-x-auto pb-4 md:auto-cols-fr">
+        {APPLICATION_STATUSES.map((status) => (
+          <section
+            key={status}
+            className="flex min-h-[24rem] min-w-64 flex-col rounded-xl border bg-muted/30"
+          >
+            <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
+              <h2 className="text-sm font-medium">
+                {statusLabel(status)} ({grouped[status].length})
+              </h2>
+              <Badge
+                variant={statusVariant(status)}
+                className={statusBadgeClass(status)}
+              >
+                {statusLabel(status)}
+              </Badge>
+            </header>
+            <div className="flex flex-1 flex-col gap-2 p-3">
+              {grouped[status].length === 0 ? (
+                <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                  No {statusLabel(status).toLowerCase()} applications
+                </p>
+              ) : (
+                grouped[status].map((application) => (
+                  <article
+                    key={application.id}
+                    className="rounded-lg border bg-background p-3 shadow-sm"
+                  >
+                    <p
+                      className="truncate font-semibold leading-snug"
+                      title={application.company}
+                    >
+                      {application.company}
+                    </p>
+                    <p
+                      className="truncate text-sm text-muted-foreground"
+                      title={application.role}
+                    >
+                      {application.role}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatApplicationDate(
+                        application.appliedAt,
+                        application.createdAt
+                      )}
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center gap-1">
+                      <VisitLink url={application.url} size="xs" />
+                      <Link
+                        href={`/applications/${application.id}`}
+                        className={buttonVariants({
+                          variant: "outline",
+                          size: "xs",
+                        })}
+                      >
+                        Edit
+                      </Link>
+                      <DeleteApplicationButton
+                        id={application.id}
+                        company={application.company}
+                        size="xs"
+                      />
+                    </div>
+                    <div className="mt-2">
+                      <BoardStatusButtons
+                        id={application.id}
+                        status={application.status}
+                      />
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+          </section>
+        ))}
+      </div>
+    </main>
+  );
+}
