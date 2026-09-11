@@ -56,6 +56,10 @@ export async function uploadResume(
     );
   } catch (error) {
     console.error("[resume] write failed", error);
+    const message = error instanceof Error ? error.message : "";
+    if (message.startsWith("Vercel Blob:") || message.includes("not configured")) {
+      return { error: message };
+    }
     return {
       error: "Could not store the resume. Try again.",
     };

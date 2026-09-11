@@ -74,6 +74,36 @@ function assertBlobConfigured() {
   }
 }
 
+function blobAccessFromUrl(url?: string | null): "private" | "public" {
+  return url?.includes(".public.blob.") ? "public" : "private";
+}
+
+function isPublicStoreAccessError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /cannot use private access on a public store/i.test(message);
+}
+
+async function putResumeBlob(
+  pathname: string,
+  buffer: Buffer,
+  mimeType: string
+) {
+  const options = {
+    addRandomSuffix: false as const,
+    contentType: mimeType,
+    allowOverwrite: false as const,
+  };
+  try {
+    return await put(pathname, buffer, { ...options, access: "private" });
+  } catch (error) {
+    if (!isPublicStoreAccessError(error)) throw error;
+    console.warn(
+      "[resume] blob store is public; uploading with public access. Download still requires auth."
+    );
+    return await put(pathname, buffer, { ...options, access: "public" });
+  }
+}
+
 export function resumeFilePath(userId: string, storedName: string) {
   if (
     storedName.includes("..") ||
@@ -165,13 +195,8 @@ export async function writeResumeFile(
 
   if (driver === "blob") {
     assertBlobConfigured();
-    const blob = await put(pathname, buffer, {
-      access: "private",
-      addRandomSuffix: false,
-      contentType: mimeType,
-      allowOverwrite: false,
-    });
-    console.info("[resume] blob put", pathname);
+    const blob = await putResumeBlob(pathname, buffer, mimeType);
+    console.info("[resume] blob put", pathname, blobAccessFromUrl(blob.url));
     return { storedName, pathname: blob.pathname, blobUrl: blob.url };
   }
 
@@ -215,7 +240,9 @@ export async function readResumeFile(
 
   if (blobUrl || uploadDriver() === "blob") {
     assertBlobConfigured();
-    const result = await get(blobUrl || key, { access: "private" });
+    const result = await get(blobUrl || key, {
+      access: blobAccessFromUrl(blobUrl),
+    });
     if (result?.statusCode !== 200 || !result.stream) {
       return null;
     }
