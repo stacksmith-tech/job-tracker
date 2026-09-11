@@ -148,7 +148,8 @@ lib/db.ts             Prisma client singleton (hot-reload safe)
 lib/current-user.ts   requireUserId() via Clerk auth.protect()
 prisma/schema.prisma  Application + Resume (userId-scoped); url = env("DATABASE_URL")
 uploads/              Local resume files only (not synced across machines)
-proxy.ts              Clerk clerkMiddleware (Next.js 16) — auth.protect() except /sign-in, /sign-up; /__clerk Frontend API proxy
+proxy.ts              Clerk clerkMiddleware (Next.js 16) — auth.protect() except /sign-in, /sign-up
+app/%5F%5Fclerk/      Node route handlers — Frontend API proxy at /__clerk
 docker-compose.yml    Local Postgres 16 only (not used in production)
 ```
 
