@@ -72,8 +72,8 @@ Open [http://localhost:3000](http://localhost:3000), **sign in** (or sign up), t
 - Export (list and board) downloads `applications-YYYY-MM-DD.csv` for the signed-in user only. List export follows current search/status filters.
 - Columns: `id,company,role,url,status,notes,appliedAt,createdAt,updatedAt` (never `userId`).
 - Template: `/applications/import/template` (header row only).
-- Import is on the list page. Round-trip: Export → edit in Sheets → Import.
-- Upsert: no `id` creates a row owned by you. Matching `id` that you own is updated. Unknown `id` or another user’s `id` is skipped (their data is not overwritten). Invalid status/dates are reported per row.
+- Import is on the list page. Round-trip: Export → edit in Sheets → Import. Export → delete → import of the same CSV recreates your rows (`created`, not skipped for “id was not found”).
+- Upsert (signed-in user only): matching `id` you own is updated. `id` present but not found for you creates a **new** row (new id; CSV `id` ignored) and counts as created. No `id` creates. Another user’s `id` is skipped (their row is not changed). Invalid status/dates are reported per row.
 
 Unauthenticated visits to `/applications` redirect to Clerk sign-in.
 
@@ -132,7 +132,7 @@ These tests fail if `where: { userId }` is dropped from list/update/delete. No P
 - Filter by status
 - Search company, role, or notes
 - Export CSV (`/applications/export`) — signed-in user’s rows only; on the list page it uses the current search/status filters when those query params are set
-- Import CSV — same columns as export; creates rows without `id`, updates your rows when `id` matches, skips foreign/unknown ids; per-row error summary
+- Import CSV — same columns as export; updates your rows when `id` matches, creates (new id) when `id` is missing or not found for you, skips another user’s `id`; per-row error summary
 - Resume (`/settings/resume`) — one file per user, PDF or Word (.docx), 5 MB max, stored under `uploads/<userId>/`. Download/replace/delete. Optionally attach “my current resume” on create/edit. `.doc` (Word 97–2003) is not supported — save as `.docx`.
 
 ## Project layout

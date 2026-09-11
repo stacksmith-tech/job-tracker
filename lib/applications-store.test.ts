@@ -142,6 +142,28 @@ describe("per-user application isolation", () => {
     expect(still?.userId).toBe(USER_B);
   });
 
+  it("import with unknown id creates a new row for the current user", async () => {
+    const missingId = "clmissingid00000000000001";
+    const csv = [
+      "id,company,role,status",
+      `${missingId},Restored,Engineer,WISHLIST`,
+    ].join("\n");
+    const form = new FormData();
+    form.set("file", new File([csv], "apps.csv", { type: "text/csv" }));
+
+    const result = await importApplications({}, form);
+    expect(result.created).toBe(1);
+    expect(result.updated).toBe(0);
+    expect(result.skipped).toBe(0);
+    expect(result.errors ?? []).toHaveLength(0);
+
+    const rows = await prisma.application.findMany();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.id).not.toBe(missingId);
+    expect(rows[0]?.userId).toBe(USER_A);
+    expect(rows[0]?.company).toBe("Restored");
+  });
+
   it("import without id creates rows for user A only", async () => {
     const form = new FormData();
     form.set(

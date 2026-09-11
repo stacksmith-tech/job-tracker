@@ -101,16 +101,7 @@ export async function importValidatedRows(
         select: { id: true, userId: true },
       });
 
-      if (!existing) {
-        skipped += 1;
-        errors.push({
-          row: item.row,
-          reason: "id was not found; not creating with a supplied id.",
-        });
-        continue;
-      }
-
-      if (existing.userId !== userId) {
+      if (existing && existing.userId !== userId) {
         skipped += 1;
         errors.push({
           row: item.row,
@@ -119,11 +110,19 @@ export async function importValidatedRows(
         continue;
       }
 
-      await tx.application.update({
-        where: { id: existing.id },
-        data: item.data,
+      if (existing) {
+        await tx.application.update({
+          where: { id: existing.id },
+          data: item.data,
+        });
+        updated += 1;
+        continue;
+      }
+
+      await tx.application.create({
+        data: { ...item.data, userId },
       });
-      updated += 1;
+      created += 1;
     }
   });
 
