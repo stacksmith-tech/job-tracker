@@ -46,7 +46,20 @@ export async function uploadResume(
   }
 
   const storedName = newStoredName(identified.kind);
-  await writeResumeFile(userId, storedName, buffer);
+  let stored;
+  try {
+    stored = await writeResumeFile(
+      userId,
+      storedName,
+      buffer,
+      identified.mimeType
+    );
+  } catch (error) {
+    console.error("[resume] write failed", error);
+    return {
+      error: "Could not store the resume. Try again.",
+    };
+  }
 
   const existing = await prisma.resume.findUnique({
     where: { userId },
@@ -58,25 +71,29 @@ export async function uploadResume(
         where: { id: existing.id },
         data: {
           fileName,
-          storedName,
+          storedName: stored.storedName,
+          pathname: stored.pathname,
+          blobUrl: stored.blobUrl,
           mimeType: identified.mimeType,
           sizeBytes: buffer.length,
         },
       });
-      await deleteResumeFile(userId, existing.storedName);
+      await deleteResumeFile(userId, existing.storedName, existing.blobUrl);
     } else {
       await prisma.resume.create({
         data: {
           userId,
           fileName,
-          storedName,
+          storedName: stored.storedName,
+          pathname: stored.pathname,
+          blobUrl: stored.blobUrl,
           mimeType: identified.mimeType,
           sizeBytes: buffer.length,
         },
       });
     }
   } catch {
-    await deleteResumeFile(userId, storedName);
+    await deleteResumeFile(userId, stored.storedName, stored.blobUrl);
     return {
       error: "Could not save the resume. Check the database and try again.",
     };
@@ -95,6 +112,6 @@ export async function deleteResume() {
   if (!existing) return;
 
   await prisma.resume.delete({ where: { id: existing.id } });
-  await deleteResumeFile(userId, existing.storedName);
+  await deleteResumeFile(userId, existing.storedName, existing.blobUrl);
   revalidateResume();
 }

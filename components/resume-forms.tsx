@@ -49,7 +49,7 @@ export function ResumeDeleteForm() {
     <form
       action={deleteResume}
       onSubmit={(event) => {
-        if (!window.confirm("Delete your uploaded resume from this machine?")) {
+        if (!window.confirm("Delete your uploaded resume?")) {
           event.preventDefault();
         }
       }}

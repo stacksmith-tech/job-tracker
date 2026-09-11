@@ -40,7 +40,7 @@ export default async function ResumeSettingsPage() {
         </Link>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Resume</h1>
         <p className="text-sm text-muted-foreground">
-          One resume per account (PDF or Word), stored only on this machine.
+          One resume per account (PDF or Word). .doc is not supported.
         </p>
       </div>
 

@@ -1,6 +1,9 @@
 import { randomUUID } from "crypto";
-import { mkdir, unlink, writeFile } from "fs/promises";
+import { createReadStream } from "fs";
+import { mkdir, stat, unlink, writeFile } from "fs/promises";
 import path from "path";
+import { Readable } from "stream";
+import { del, get, put } from "@vercel/blob";
 
 export const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 export const PDF_MIME = "application/pdf";
@@ -19,12 +22,56 @@ export function safeUserId(userId: string) {
   return safe;
 }
 
+export type UploadDriver = "local" | "blob";
+
+export type StoredResume = {
+  storedName: string;
+  pathname: string;
+  blobUrl: string | null;
+};
+
+export type ResumeObject = {
+  stream: ReadableStream;
+  size: number;
+  contentType: string;
+};
+
 export function resumeDir(userId: string) {
   return path.join(UPLOADS_DIR, safeUserId(userId));
 }
 
 export function newStoredName(kind: ResumeKind) {
   return `${randomUUID()}.${kind}`;
+}
+
+export function resumePathname(userId: string, storedName: string) {
+  resumeFilePath(userId, storedName);
+  return `resumes/${safeUserId(userId)}/${storedName}`;
+}
+
+export function uploadDriver(): UploadDriver {
+  const explicit = process.env.UPLOAD_DRIVER?.trim().toLowerCase();
+  const onVercel = process.env.VERCEL === "1";
+
+  if (onVercel) return "blob";
+  if (explicit === "local") return "local";
+  if (explicit === "blob") return "blob";
+  if (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) {
+    return "blob";
+  }
+  return "local";
+}
+
+function assertBlobConfigured() {
+  if (
+    !process.env.BLOB_READ_WRITE_TOKEN &&
+    !process.env.BLOB_STORE_ID &&
+    !process.env.VERCEL_OIDC_TOKEN
+  ) {
+    throw new Error(
+      "Resume storage is not configured. Set BLOB_READ_WRITE_TOKEN (or connect Blob + OIDC)."
+    );
+  }
 }
 
 export function resumeFilePath(userId: string, storedName: string) {
@@ -110,20 +157,85 @@ export function resumeKindLabel(mimeType: string) {
 export async function writeResumeFile(
   userId: string,
   storedName: string,
-  buffer: Buffer
-) {
+  buffer: Buffer,
+  mimeType: string
+): Promise<StoredResume> {
+  const pathname = resumePathname(userId, storedName);
+  const driver = uploadDriver();
+
+  if (driver === "blob") {
+    assertBlobConfigured();
+    const blob = await put(pathname, buffer, {
+      access: "private",
+      addRandomSuffix: false,
+      contentType: mimeType,
+      allowOverwrite: false,
+    });
+    console.info("[resume] blob put", pathname);
+    return { storedName, pathname: blob.pathname, blobUrl: blob.url };
+  }
+
   const dir = resumeDir(userId);
   await mkdir(dir, { recursive: true });
-  const filePath = resumeFilePath(userId, storedName);
-  await writeFile(filePath, buffer);
-  return filePath;
+  await writeFile(resumeFilePath(userId, storedName), buffer);
+  console.info("[resume] local write", pathname);
+  return { storedName, pathname, blobUrl: null };
 }
 
-export async function deleteResumeFile(userId: string, storedName: string) {
+export async function deleteResumeFile(
+  userId: string,
+  storedName: string,
+  blobUrl?: string | null
+) {
+  const pathname = resumePathname(userId, storedName);
+  if (blobUrl || uploadDriver() === "blob") {
+    try {
+      await del(blobUrl || pathname);
+      console.info("[resume] blob del", pathname);
+    } catch {
+      // Already gone.
+    }
+    return;
+  }
+
   try {
     await unlink(resumeFilePath(userId, storedName));
   } catch {
     // Already gone.
+  }
+}
+
+export async function readResumeFile(
+  userId: string,
+  storedName: string,
+  blobUrl?: string | null,
+  pathname?: string | null
+): Promise<ResumeObject | null> {
+  const key = pathname || resumePathname(userId, storedName);
+
+  if (blobUrl || uploadDriver() === "blob") {
+    assertBlobConfigured();
+    const result = await get(blobUrl || key, { access: "private" });
+    if (result?.statusCode !== 200 || !result.stream) {
+      return null;
+    }
+    console.info("[resume] blob get", key);
+    return {
+      stream: result.stream,
+      size: result.blob.size ?? 0,
+      contentType: result.blob.contentType || "application/octet-stream",
+    };
+  }
+
+  const filePath = resumeFilePath(userId, storedName);
+  try {
+    const info = await stat(filePath);
+    const stream = Readable.toWeb(
+      createReadStream(filePath)
+    ) as ReadableStream;
+    return { stream, size: info.size, contentType: "" };
+  } catch {
+    return null;
   }
 }
 

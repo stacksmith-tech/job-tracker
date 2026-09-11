@@ -21,6 +21,8 @@ model Resume {
   userId      String   @unique
   fileName    String
   storedName  String
+  pathname    String?
+  blobUrl     String?
   mimeType    String
   sizeBytes   Int
   createdAt   DateTime @default(now())

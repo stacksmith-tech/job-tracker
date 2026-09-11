@@ -133,7 +133,7 @@ These tests fail if `where: { userId }` is dropped from list/update/delete. No P
 - Search company, role, or notes
 - Export CSV (`/applications/export`) — signed-in user’s rows only; on the list page it uses the current search/status filters when those query params are set
 - Import CSV — same columns as export; updates your rows when `id` matches, creates (new id) when `id` is missing or not found for you, skips another user’s `id`; per-row error summary
-- Resume (`/settings/resume`) — one file per user, PDF or Word (.docx), 5 MB max, stored under `uploads/<userId>/`. Download/replace/delete. Optionally attach “my current resume” on create/edit. `.doc` (Word 97–2003) is not supported — save as `.docx`.
+- Resume (`/settings/resume`) — one file per user, PDF or Word (.docx), 5 MB max. Production stores private blobs at `resumes/<userId>/<id>.pdf` or `.docx`. Locally, `UPLOAD_DRIVER=local` uses `uploads/`. Download/replace/delete; attach on create/edit. `.doc` is not supported.
 
 ## Project layout
 
@@ -147,7 +147,7 @@ lib/applications-store.ts  userId-scoped Prisma helpers used by actions
 lib/db.ts             Prisma client singleton (hot-reload safe)
 lib/current-user.ts   requireUserId() via Clerk auth.protect()
 prisma/schema.prisma  Application + Resume (userId-scoped); url = env("DATABASE_URL")
-uploads/              Local resume files only (not synced across machines)
+uploads/              Local resume files when UPLOAD_DRIVER=local
 proxy.ts              Clerk clerkMiddleware (Next.js 16) — auth.protect() except /sign-in, /sign-up
 app/%5F%5Fclerk/      Node route handlers — Frontend API proxy at /__clerk
 docker-compose.yml    Local Postgres 16 only (not used in production)
@@ -160,7 +160,7 @@ docker-compose.yml    Local Postgres 16 only (not used in production)
 ### What will break on Vercel if left as-is
 
 - `DATABASE_URL` pointing at `localhost:5432` cannot reach Docker Postgres from Vercel.
-- Resume upload writes to `uploads/` on local disk (`lib/resume-storage.ts`). Serverless filesystems are ephemeral and not shared across instances — **resume upload is local-only** until you move files to S3 / Vercel Blob / Cloudinary (not implemented).
+- Resume upload on Vercel uses **Vercel Blob** (`UPLOAD_DRIVER` is ignored; production is blob-only). Local disk `uploads/` is not used on serverless.
 - Clerk `pk_test_` / `sk_test_` keys and `localhost` allow-lists will fail on a production domain.
 - There is no `prisma/migrations` folder yet. Schema must be applied to the hosted DB **before** traffic.
 - `npm run seed` must not run against production.
@@ -196,10 +196,22 @@ Set every production-applicable key from `.env.example`:
 | `SEED_USER_ID` | **Do not set** in production |
 | `SEED_ALLOW_PRODUCTION` | **Do not set** (must not be `true`) |
 | `TEST_DATABASE_URL` | **Do not set** in production |
+| `BLOB_READ_WRITE_TOKEN` | **Required** for resume upload (Blob store; never commit) |
+| `UPLOAD_DRIVER` | Do not set on Vercel (always blob). Local: `local` or `blob` |
 
-### Resume files (`uploads/`)
+### Resume files (Vercel Blob)
 
-**Resume upload is local-only.** Files live under `uploads/<userId>/` on the machine that ran Next.js. On Vercel that directory is not durable. Do not enable resume upload in production until object storage is implemented. Until then, list/board/CSV still work; `/settings/resume` will not persist files across deploys.
+Production stores private blobs at `resumes/<userId>/<uuid>.pdf` or `.docx`. Download goes through `/api/resumes/<id>` after `auth()` and a `userId` ownership check — another user cannot fetch by id.
+
+1. Vercel Dashboard → Storage → Create Blob store (private).
+2. Connect it to the project so `BLOB_READ_WRITE_TOKEN` is in Production (and Preview if you want).
+3. After adding `Resume.pathname` / `Resume.blobUrl`, apply schema to Neon:
+
+```bash
+DATABASE_URL="<unpooled-neon-url>" npx prisma db push
+```
+
+Locally, `UPLOAD_DRIVER=local` (default without a blob token) writes `uploads/<userId>/`. Set `UPLOAD_DRIVER=blob` and pull `BLOB_READ_WRITE_TOKEN` to use Blob from your machine.
 
 ### Migrations
 
@@ -223,7 +235,7 @@ Do **not** seed production with demo `SeedCo-*` data. Keep `SEED_ALLOW_PRODUCTIO
 3. **Visit** opens a valid posting URL in a new tab.
 4. Export CSV; confirm only your rows and no `userId` column.
 5. Second user: sign in as another account; confirm they cannot see/edit/delete the first user’s rows (and import of the first user’s `id` is skipped).
-6. Resume upload: **only if** object storage is implemented. Otherwise skip — files will not survive.
+6. Resume: upload a PDF and a `.docx`, download both, replace, delete. A second user must not download by id.
 
 ### Secrets
 
@@ -254,11 +266,10 @@ Then sign in and create applications again. Do not try to backfill old rows unle
 
 **Resume files**
 
-- PDF (`.pdf`) or Word (`.docx`) only, 5 MB max, stored at `uploads/<userId>/<uuid>.pdf` or `.docx`
-- `.doc` (Word 97–2003) is not supported — save as `.docx` in Word
-- Files are local-only. Copy `uploads/` if you move machines, or re-upload
+- PDF (`.pdf`) or Word (`.docx`) only, 5 MB max. `.doc` is not supported
+- Production: Vercel Blob at `resumes/<userId>/<uuid>.pdf` or `.docx` (needs `BLOB_READ_WRITE_TOKEN`)
+- Local: `uploads/<userId>/` when `UPLOAD_DRIVER=local`
 - Download is `/api/resumes/<id>` and requires the owner to be signed in
-- This path will not work on serverless (see Production notes)
 
 **Signed-out users see no data / get sent to sign-in**
 
@@ -272,7 +283,7 @@ Same as the `userId` reset above: `docker compose down -v`, then `up -d` and `np
 ## Out of scope
 
 - Actually creating Neon / Vercel / Clerk production projects or deploying
-- Object storage for resumes (S3 / Vercel Blob / Cloudinary)
+- Object storage besides Vercel Blob (S3 / Cloudinary)
 - Organizations / teams / roles
 - Git remotes / GitHub / CI
 - Dockerizing the Next.js app (Compose is local Postgres only)

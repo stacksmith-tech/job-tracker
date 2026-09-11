@@ -1,10 +1,7 @@
-import { createReadStream } from "fs";
-import { stat } from "fs/promises";
-import { Readable } from "stream";
 import { NextResponse } from "next/server";
 import { requireUserId } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
-import { resumeFilePath } from "@/lib/resume-storage";
+import { readResumeFile } from "@/lib/resume-storage";
 
 export const dynamic = "force-dynamic";
 
@@ -32,21 +29,25 @@ export async function GET(
     return new NextResponse("Not found", { status: 404 });
   }
 
-  const filePath = resumeFilePath(resume.userId, resume.storedName);
+  const file = await readResumeFile(
+    resume.userId,
+    resume.storedName,
+    resume.blobUrl,
+    resume.pathname
+  );
 
-  try {
-    const info = await stat(filePath);
-    const stream = Readable.toWeb(createReadStream(filePath)) as ReadableStream;
-    return new NextResponse(stream, {
-      status: 200,
-      headers: {
-        "Content-Type": resume.mimeType,
-        "Content-Length": String(info.size),
-        "Content-Disposition": `attachment; filename="${downloadName(resume.fileName, resume.mimeType)}"`,
-        "Cache-Control": "private, no-store",
-      },
-    });
-  } catch {
+  if (!file) {
     return new NextResponse("File missing", { status: 404 });
   }
+
+  const headers: Record<string, string> = {
+    "Content-Type": file.contentType || resume.mimeType,
+    "Content-Disposition": `attachment; filename="${downloadName(resume.fileName, resume.mimeType)}"`,
+    "Cache-Control": "private, no-store",
+  };
+  if (file.size > 0) {
+    headers["Content-Length"] = String(file.size);
+  }
+
+  return new NextResponse(file.stream, { status: 200, headers });
 }
