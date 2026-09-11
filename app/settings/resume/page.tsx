@@ -10,7 +10,8 @@ import {
 } from "@/components/ui/card";
 import { PageShell } from "@/components/page-shell";
 import { requireUserId } from "@/lib/current-user";
-import { prisma } from "@/lib/db";
+import { runDb } from "@/lib/db";
+import { DatabaseUnavailable } from "@/components/database-unavailable";
 import { formatBytes, resumeKindLabel } from "@/lib/resume-storage";
 import { Badge } from "@/components/ui/badge";
 
@@ -18,9 +19,15 @@ export const dynamic = "force-dynamic";
 
 export default async function ResumeSettingsPage() {
   const userId = await requireUserId();
-  const resume = await prisma.resume.findUnique({
-    where: { userId },
-  });
+  const loaded = await runDb((db) =>
+    db.resume.findUnique({
+      where: { userId },
+    })
+  );
+  if (!loaded.ok) {
+    return <DatabaseUnavailable />;
+  }
+  const resume = loaded.data;
 
   return (
     <PageShell width="narrow">

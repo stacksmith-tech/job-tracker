@@ -11,16 +11,23 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { PageShell } from "@/components/page-shell";
-import { prisma } from "@/lib/db";
+import { runDb } from "@/lib/db";
+import { DatabaseUnavailable } from "@/components/database-unavailable";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewApplicationPage() {
   const userId = await requireUserId();
-  const currentResume = await prisma.resume.findUnique({
-    where: { userId },
-    select: { id: true, fileName: true },
-  });
+  const loaded = await runDb((db) =>
+    db.resume.findUnique({
+      where: { userId },
+      select: { id: true, fileName: true },
+    })
+  );
+  if (!loaded.ok) {
+    return <DatabaseUnavailable />;
+  }
+  const currentResume = loaded.data;
 
   return (
     <PageShell width="narrow">

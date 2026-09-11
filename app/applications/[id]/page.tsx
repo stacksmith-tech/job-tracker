@@ -16,7 +16,8 @@ import { PageShell } from "@/components/page-shell";
 import { requireUserId } from "@/lib/current-user";
 import { statusLabel } from "@/lib/application-status";
 import { postingUrl } from "@/lib/job-url";
-import { prisma } from "@/lib/db";
+import { runDb } from "@/lib/db";
+import { DatabaseUnavailable } from "@/components/database-unavailable";
 
 export const dynamic = "force-dynamic";
 
@@ -28,15 +29,21 @@ export default async function ApplicationDetailPage({
   const { id } = await params;
   const userId = await requireUserId();
 
-  const [application, currentResume] = await Promise.all([
-    prisma.application.findFirst({
-      where: { id, userId },
-    }),
-    prisma.resume.findUnique({
-      where: { userId },
-      select: { id: true, fileName: true },
-    }),
-  ]);
+  const loaded = await runDb((db) =>
+    Promise.all([
+      db.application.findFirst({
+        where: { id, userId },
+      }),
+      db.resume.findUnique({
+        where: { userId },
+        select: { id: true, fileName: true },
+      }),
+    ])
+  );
+  if (!loaded.ok) {
+    return <DatabaseUnavailable />;
+  }
+  const [application, currentResume] = loaded.data;
 
   if (!application) {
     notFound();

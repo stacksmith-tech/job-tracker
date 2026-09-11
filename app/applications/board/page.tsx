@@ -12,17 +12,24 @@ import {
   statusVariant,
 } from "@/lib/application-status";
 import { requireUserId } from "@/lib/current-user";
-import { prisma } from "@/lib/db";
+import { runDb } from "@/lib/db";
+import { DatabaseUnavailable } from "@/components/database-unavailable";
 import type { Application, ApplicationStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
 export default async function ApplicationsBoardPage() {
   const userId = await requireUserId();
-  const applications = await prisma.application.findMany({
-    where: { userId },
-    orderBy: { updatedAt: "desc" },
-  });
+  const loaded = await runDb((db) =>
+    db.application.findMany({
+      where: { userId },
+      orderBy: { updatedAt: "desc" },
+    })
+  );
+  if (!loaded.ok) {
+    return <DatabaseUnavailable />;
+  }
+  const applications = loaded.data;
 
   const grouped = Object.fromEntries(
     APPLICATION_STATUSES.map((status) => [

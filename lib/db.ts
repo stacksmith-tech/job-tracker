@@ -19,3 +19,14 @@ export const prisma = isCurrentClient(globalForPrisma.prisma)
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;
 }
+
+export async function runDb<T>(
+  fn: (db: PrismaClient) => Promise<T>
+): Promise<{ ok: true; data: T } | { ok: false }> {
+  try {
+    return { ok: true, data: await fn(prisma) };
+  } catch (error) {
+    console.error("Database query failed", error);
+    return { ok: false };
+  }
+}

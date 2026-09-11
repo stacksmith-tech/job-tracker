@@ -33,7 +33,8 @@ import {
   parseApplicationListQuery,
 } from "@/lib/application-query";
 import { requireUserId } from "@/lib/current-user";
-import { prisma } from "@/lib/db";
+import { runDb } from "@/lib/db";
+import { DatabaseUnavailable } from "@/components/database-unavailable";
 
 export const dynamic = "force-dynamic";
 
@@ -47,13 +48,19 @@ export default async function ApplicationsPage({
   const hasFilters = Boolean(q || status);
 
   const where = applicationListWhere(userId, q, status);
-  const [applications, totalCount] = await Promise.all([
-    prisma.application.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.application.count({ where: { userId } }),
-  ]);
+  const loaded = await runDb((db) =>
+    Promise.all([
+      db.application.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+      }),
+      db.application.count({ where: { userId } }),
+    ])
+  );
+  if (!loaded.ok) {
+    return <DatabaseUnavailable />;
+  }
+  const [applications, totalCount] = loaded.data;
 
   const description = describeResults({
     shown: applications.length,
