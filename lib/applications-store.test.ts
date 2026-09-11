@@ -105,6 +105,55 @@ describe("per-user application isolation", () => {
     expect(still?.status).toBe("WISHLIST");
   });
 
+  it("board move INTERVIEW → APPLIED keeps the row and stamps appliedAt", async () => {
+    const row = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "MovedCo",
+        role: "Engineer",
+        status: "INTERVIEW",
+      },
+    });
+    expect(row.appliedAt).toBeNull();
+
+    await updateApplicationStatus(row.id, "APPLIED");
+
+    const updated = await prisma.application.findUnique({ where: { id: row.id } });
+    expect(updated?.status).toBe("APPLIED");
+    expect(updated?.appliedAt).toBeInstanceOf(Date);
+
+    const exported = await prisma.application.findMany({
+      where: { userId: USER_A },
+      select: { id: true, status: true, appliedAt: true },
+    });
+    expect(exported.map((item) => item.id)).toContain(row.id);
+    expect(exported.find((item) => item.id === row.id)?.status).toBe("APPLIED");
+
+    const interviewOnly = await prisma.application.findMany({
+      where: { userId: USER_A, status: "INTERVIEW" },
+    });
+    expect(interviewOnly.map((item) => item.id)).not.toContain(row.id);
+  });
+
+  it("board move INTERVIEW → APPLIED keeps an existing appliedAt", async () => {
+    const appliedAt = new Date("2026-04-01T00:00:00.000Z");
+    const row = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "DatedCo",
+        role: "Engineer",
+        status: "INTERVIEW",
+        appliedAt,
+      },
+    });
+
+    await updateApplicationStatus(row.id, "APPLIED");
+
+    const updated = await prisma.application.findUnique({ where: { id: row.id } });
+    expect(updated?.status).toBe("APPLIED");
+    expect(updated?.appliedAt?.toISOString()).toBe(appliedAt.toISOString());
+  });
+
   it("import without auth is rejected", async () => {
     mockUserId.mockImplementation(async () => {
       throw new Error("Unauthorized");

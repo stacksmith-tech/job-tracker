@@ -69,12 +69,9 @@ export default async function ApplicationsPage({
     status,
   });
 
-  const exportParams = new URLSearchParams();
-  if (q) exportParams.set("q", q);
-  if (status) exportParams.set("status", status);
-  const exportHref = exportParams.size
-    ? `/applications/export?${exportParams.toString()}`
-    : "/applications/export";
+  // Always export every row for this user. List search/status only filter the
+  // table — otherwise a board move off the current status drops the row from CSV.
+  const exportHref = "/applications/export";
 
   return (
     <PageShell>

@@ -1,4 +1,5 @@
 import type { ApplicationStatus, Prisma } from "@prisma/client";
+import { statusImpliesApplied } from "@/lib/application-status";
 import { prisma } from "@/lib/db";
 
 export type ApplicationWriteData = {
@@ -54,10 +55,24 @@ export async function updateApplicationStatusRecord(
   id: string,
   status: ApplicationStatus
 ) {
-  return prisma.application.updateMany({
+  const existing = await prisma.application.findFirst({
     where: { id, userId },
-    data: { status },
+    select: { id: true, appliedAt: true },
   });
+  if (!existing) {
+    return { count: 0 };
+  }
+
+  const data: Prisma.ApplicationUpdateInput = { status };
+  if (statusImpliesApplied(status) && !existing.appliedAt) {
+    data.appliedAt = new Date();
+  }
+
+  await prisma.application.update({
+    where: { id: existing.id },
+    data,
+  });
+  return { count: 1 };
 }
 
 export async function findApplicationForUser(userId: string, id: string) {

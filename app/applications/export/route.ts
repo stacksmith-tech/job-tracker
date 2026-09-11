@@ -1,25 +1,18 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
-import { applicationListWhere, parseApplicationListQuery } from "@/lib/application-query";
 import { APPLICATION_CSV_COLUMNS, toCsv } from "@/lib/csv";
 import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+export async function GET() {
   const { userId, redirectToSignIn } = await auth();
   if (!userId) {
     return redirectToSignIn({ returnBackUrl: "/applications" });
   }
 
-  const { searchParams } = new URL(request.url);
-  const { q, status } = parseApplicationListQuery({
-    q: searchParams.get("q") ?? undefined,
-    status: searchParams.get("status") ?? undefined,
-  });
-
   const applications = await prisma.application.findMany({
-    where: applicationListWhere(userId, q, status),
+    where: { userId },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,

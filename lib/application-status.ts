@@ -14,6 +14,13 @@ export function isApplicationStatus(
   return (APPLICATION_STATUSES as readonly string[]).includes(value);
 }
 
+/** Statuses that mean the user already sent an application. */
+export function statusImpliesApplied(status: ApplicationStatus) {
+  return (
+    status === "APPLIED" || status === "INTERVIEW" || status === "OFFER"
+  );
+}
+
 export function statusLabel(status: ApplicationStatus) {
   return status.charAt(0) + status.slice(1).toLowerCase();
 }
