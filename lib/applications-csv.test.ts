@@ -4,6 +4,7 @@ import {
   deleteApplication,
   updateApplicationStatus,
 } from "@/app/actions/applications";
+import { importApplications } from "@/app/actions/import-applications";
 import { loadApplicationsCsv } from "@/lib/applications-csv";
 import { parseCsv } from "@/lib/csv";
 import { prisma } from "@/lib/db";
@@ -145,5 +146,105 @@ describe("board actions appear in CSV export", () => {
     expect(table.rows.find((cells) => cells[table.id] === mine.id)?.[table.status]).toBe(
       "APPLIED"
     );
+  });
+});
+
+function csvForm(text: string) {
+  const form = new FormData();
+  form.set("file", new File([text], "apps.csv", { type: "text/csv" }));
+  return form;
+}
+
+describe("board actions round-trip through CSV upload", () => {
+  beforeEach(() => {
+    mockUserId.mockImplementation(async () => USER_A);
+  });
+
+  it("import of an export after Interview → Applied keeps APPLIED", async () => {
+    const row = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "RoundTrip",
+        role: "Engineer",
+        status: "INTERVIEW",
+      },
+    });
+
+    await updateApplicationStatus(row.id, "APPLIED");
+    const csv = await loadApplicationsCsv(USER_A);
+    const result = await importApplications({}, csvForm(csv));
+
+    expect(result.updated).toBe(1);
+    expect(result.errors ?? []).toHaveLength(0);
+
+    const updated = await prisma.application.findUnique({ where: { id: row.id } });
+    expect(updated?.status).toBe("APPLIED");
+    expect(updated?.appliedAt).toBeInstanceOf(Date);
+  });
+
+  it("upload with board label Applied moves INTERVIEW to APPLIED", async () => {
+    const row = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "LabelCo",
+        role: "Engineer",
+        status: "INTERVIEW",
+      },
+    });
+
+    const csv = [
+      "id,company,role,status",
+      `${row.id},LabelCo,Engineer,Applied`,
+    ].join("\n");
+    const result = await importApplications({}, csvForm(csv));
+
+    expect(result.updated).toBe(1);
+    const updated = await prisma.application.findUnique({ where: { id: row.id } });
+    expect(updated?.status).toBe("APPLIED");
+    expect(updated?.appliedAt).toBeInstanceOf(Date);
+  });
+
+  it("upload with Reject moves a card to REJECTED", async () => {
+    const row = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "NoHire",
+        role: "Engineer",
+        status: "INTERVIEW",
+      },
+    });
+
+    const csv = [
+      "id,company,role,status",
+      `${row.id},NoHire,Engineer,Reject`,
+    ].join("\n");
+    const result = await importApplications({}, csvForm(csv));
+
+    expect(result.updated).toBe(1);
+    const updated = await prisma.application.findUnique({ where: { id: row.id } });
+    expect(updated?.status).toBe("REJECTED");
+  });
+
+  it("upload with empty appliedAt keeps a board-stamped date", async () => {
+    const appliedAt = new Date("2026-04-01T00:00:00.000Z");
+    const row = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "KeepDate",
+        role: "Engineer",
+        status: "INTERVIEW",
+        appliedAt,
+      },
+    });
+
+    const csv = [
+      "id,company,role,status,appliedAt",
+      `${row.id},KeepDate,Engineer,APPLIED,`,
+    ].join("\n");
+    await importApplications({}, csvForm(csv));
+
+    const updated = await prisma.application.findUnique({ where: { id: row.id } });
+    expect(updated?.status).toBe("APPLIED");
+    expect(updated?.appliedAt?.toISOString()).toBe(appliedAt.toISOString());
   });
 });

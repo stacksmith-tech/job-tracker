@@ -14,11 +14,32 @@ export function isApplicationStatus(
   return (APPLICATION_STATUSES as readonly string[]).includes(value);
 }
 
+export function parseApplicationStatus(
+  value: string
+): ApplicationStatus | undefined {
+  const compact = value.trim().toUpperCase().replace(/[^A-Z]/g, "");
+  if (!compact) return undefined;
+  if (compact === "REJECT") return "REJECTED";
+  if (isApplicationStatus(compact)) return compact;
+  return undefined;
+}
+
 /** Statuses that mean the user already sent an application. */
 export function statusImpliesApplied(status: ApplicationStatus) {
   return (
     status === "APPLIED" || status === "INTERVIEW" || status === "OFFER"
   );
+}
+
+export function resolveAppliedAt(
+  status: ApplicationStatus,
+  incoming: Date | null,
+  existing?: Date | null
+) {
+  if (incoming) return incoming;
+  if (existing) return existing;
+  if (statusImpliesApplied(status)) return new Date();
+  return null;
 }
 
 export function statusLabel(status: ApplicationStatus) {

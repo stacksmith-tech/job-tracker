@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isApplicationStatus } from "@/lib/application-status";
+import { parseApplicationStatus } from "@/lib/application-status";
 import { requireUserId } from "@/lib/current-user";
 import { parseCsv, type ApplicationCsvColumn } from "@/lib/csv";
 import { importValidatedRows } from "@/lib/applications-store";
@@ -112,7 +112,8 @@ export async function importApplications(
     const id = cell(row, index, "id").trim();
     const company = cell(row, index, "company").trim();
     const role = cell(row, index, "role").trim();
-    const statusValue = cell(row, index, "status").trim().toUpperCase();
+    const statusRaw = cell(row, index, "status");
+    const statusValue = parseApplicationStatus(statusRaw);
     const url = cell(row, index, "url").trim() || null;
     const notes = cell(row, index, "notes").trim() || null;
     const appliedRaw = cell(row, index, "appliedAt");
@@ -125,10 +126,10 @@ export async function importApplications(
       continue;
     }
 
-    if (!isApplicationStatus(statusValue)) {
+    if (!statusValue) {
       errors.push({
         row: rowNumber,
-        reason: `Invalid status "${statusValue || "(empty)"}".`,
+        reason: `Invalid status "${statusRaw.trim() || "(empty)"}".`,
       });
       continue;
     }

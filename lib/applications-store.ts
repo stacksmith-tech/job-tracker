@@ -1,5 +1,5 @@
-import type { ApplicationStatus, Prisma } from "@prisma/client";
-import { statusImpliesApplied } from "@/lib/application-status";
+import type { ApplicationStatus } from "@prisma/client";
+import { resolveAppliedAt } from "@/lib/application-status";
 import { prisma } from "@/lib/db";
 
 export type ApplicationWriteData = {
@@ -63,14 +63,12 @@ export async function updateApplicationStatusRecord(
     return { count: 0 };
   }
 
-  const data: Prisma.ApplicationUpdateInput = { status };
-  if (statusImpliesApplied(status) && !existing.appliedAt) {
-    data.appliedAt = new Date();
-  }
-
   await prisma.application.update({
     where: { id: existing.id },
-    data,
+    data: {
+      status,
+      appliedAt: resolveAppliedAt(status, null, existing.appliedAt),
+    },
   });
   return { count: 1 };
 }
@@ -103,9 +101,11 @@ export async function importValidatedRows(
 
   await prisma.$transaction(async (tx) => {
     for (const item of rows) {
+      const appliedAt = resolveAppliedAt(item.data.status, item.data.appliedAt);
+
       if (!item.id) {
         await tx.application.create({
-          data: { ...item.data, userId },
+          data: { ...item.data, appliedAt, userId },
         });
         created += 1;
         continue;
@@ -113,7 +113,7 @@ export async function importValidatedRows(
 
       const existing = await tx.application.findUnique({
         where: { id: item.id },
-        select: { id: true, userId: true },
+        select: { id: true, userId: true, appliedAt: true },
       });
 
       if (existing && existing.userId !== userId) {
@@ -128,14 +128,21 @@ export async function importValidatedRows(
       if (existing) {
         await tx.application.update({
           where: { id: existing.id },
-          data: item.data,
+          data: {
+            ...item.data,
+            appliedAt: resolveAppliedAt(
+              item.data.status,
+              item.data.appliedAt,
+              existing.appliedAt
+            ),
+          },
         });
         updated += 1;
         continue;
       }
 
       await tx.application.create({
-        data: { ...item.data, userId },
+        data: { ...item.data, appliedAt, userId },
       });
       created += 1;
     }

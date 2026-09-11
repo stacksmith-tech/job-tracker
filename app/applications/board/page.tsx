@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BoardStatusButtons } from "@/components/board-status-buttons";
 import { DeleteApplicationButton } from "@/components/delete-application-button";
-import { ExportCsvButton } from "@/components/export-csv-button";
+import { ImportCsvForm } from "@/components/import-csv-form";
 import { VisitLink } from "@/components/visit-link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -49,8 +49,8 @@ export default async function ApplicationsBoardPage() {
             details.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {applications.length > 0 ? <ExportCsvButton /> : null}
+        <div className="flex flex-wrap items-end gap-2">
+          <ImportCsvForm />
           <Link href="/applications/new" className={buttonVariants()}>
             Add application
           </Link>
