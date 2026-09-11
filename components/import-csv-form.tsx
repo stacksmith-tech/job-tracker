@@ -3,10 +3,11 @@
 import { CircleHelp } from "lucide-react";
 import { useActionState } from "react";
 import { importApplications } from "@/app/actions/import-applications";
+import { ExportCsvButton } from "@/components/export-csv-button";
 import { buttonVariants } from "@/components/ui/button";
 import { SubmitButton } from "@/components/submit-button";
 
-export function ImportCsvForm({ exportHref }: { exportHref: string }) {
+export function ImportCsvForm() {
   const [state, action] = useActionState(importApplications, {});
   const hasResult =
     state.created != null ||
@@ -27,9 +28,9 @@ export function ImportCsvForm({ exportHref }: { exportHref: string }) {
           />
           <SubmitButton pendingLabel="Importing…">Import CSV</SubmitButton>
         </form>
-        <a href={exportHref} className={buttonVariants({ variant: "outline" })}>
-          Export CSV
-        </a>
+        <ExportCsvButton />
+        {/* File download — <Link> would client-navigate instead of saving the CSV. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a
           href="/applications/import/template"
           title="Download a header-only CSV template (same columns as export)"

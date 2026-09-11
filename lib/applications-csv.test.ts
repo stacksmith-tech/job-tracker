@@ -1,0 +1,149 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { ApplicationStatus } from "@prisma/client";
+import {
+  deleteApplication,
+  updateApplicationStatus,
+} from "@/app/actions/applications";
+import { loadApplicationsCsv } from "@/lib/applications-csv";
+import { parseCsv } from "@/lib/csv";
+import { prisma } from "@/lib/db";
+import { mockUserId } from "../vitest.setup";
+
+const USER_A = "user_A";
+const USER_B = "user_B";
+
+const BOARD_MOVES: Array<[ApplicationStatus, ApplicationStatus]> = [
+  ["WISHLIST", "APPLIED"],
+  ["APPLIED", "INTERVIEW"],
+  ["INTERVIEW", "OFFER"],
+  ["INTERVIEW", "APPLIED"],
+  ["OFFER", "INTERVIEW"],
+  ["APPLIED", "WISHLIST"],
+  ["WISHLIST", "REJECTED"],
+  ["REJECTED", "APPLIED"],
+  ["INTERVIEW", "REJECTED"],
+  ["REJECTED", "WISHLIST"],
+];
+
+async function swallowRedirect(work: Promise<unknown>) {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof Error && error.message === "NEXT_REDIRECT") return;
+    throw error;
+  }
+}
+
+function csvTable(csv: string) {
+  const rows = parseCsv(csv);
+  const header = rows[0] ?? [];
+  return {
+    header,
+    rows: rows.slice(1),
+    id: header.indexOf("id"),
+    status: header.indexOf("status"),
+    appliedAt: header.indexOf("appliedAt"),
+  };
+}
+
+describe("board actions appear in CSV export", () => {
+  beforeEach(() => {
+    mockUserId.mockImplementation(async () => USER_A);
+  });
+
+  it.each(BOARD_MOVES)(
+    "board move %s → %s writes the new status into CSV",
+    async (from, to) => {
+      const row = await prisma.application.create({
+        data: {
+          userId: USER_A,
+          company: "BoardCo",
+          role: "Engineer",
+          status: from,
+        },
+      });
+
+      await updateApplicationStatus(row.id, to);
+
+      const table = csvTable(await loadApplicationsCsv(USER_A));
+      const exported = table.rows.find((cells) => cells[table.id] === row.id);
+      expect(exported).toBeTruthy();
+      expect(exported?.[table.status]).toBe(to);
+      if (to === "APPLIED" || to === "INTERVIEW" || to === "OFFER") {
+        expect(exported?.[table.appliedAt]).not.toBe("");
+      }
+    }
+  );
+
+  it("CSV puts the most recently moved card first", async () => {
+    const first = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "First",
+        role: "Engineer",
+        status: "WISHLIST",
+      },
+    });
+    const second = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "Second",
+        role: "Engineer",
+        status: "WISHLIST",
+      },
+    });
+
+    await updateApplicationStatus(first.id, "APPLIED");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await updateApplicationStatus(second.id, "INTERVIEW");
+
+    const table = csvTable(await loadApplicationsCsv(USER_A));
+    expect(table.rows[0]?.[table.id]).toBe(second.id);
+    expect(table.rows[0]?.[table.status]).toBe("INTERVIEW");
+  });
+
+  it("board delete removes the row from CSV", async () => {
+    const row = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "GoneCo",
+        role: "Engineer",
+        status: "INTERVIEW",
+      },
+    });
+
+    await swallowRedirect(deleteApplication(row.id));
+
+    const table = csvTable(await loadApplicationsCsv(USER_A));
+    expect(table.rows.map((cells) => cells[table.id])).not.toContain(row.id);
+  });
+
+  it("does not include another user’s rows after a board move", async () => {
+    const mine = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "Mine",
+        role: "Engineer",
+        status: "INTERVIEW",
+      },
+    });
+    const theirs = await prisma.application.create({
+      data: {
+        userId: USER_B,
+        company: "Theirs",
+        role: "Engineer",
+        status: "INTERVIEW",
+      },
+    });
+
+    await updateApplicationStatus(mine.id, "APPLIED");
+
+    const table = csvTable(await loadApplicationsCsv(USER_A));
+    const ids = table.rows.map((cells) => cells[table.id]);
+    expect(ids).toContain(mine.id);
+    expect(ids).not.toContain(theirs.id);
+    expect(table.rows.find((cells) => cells[table.id] === mine.id)?.[table.status]).toBe(
+      "APPLIED"
+    );
+  });
+});

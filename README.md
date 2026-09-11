@@ -69,7 +69,7 @@ Open [http://localhost:3000](http://localhost:3000), **sign in** (or sign up), t
 
 **Export / Import CSV**
 
-- Export (list and board) downloads `applications-YYYY-MM-DD.csv` with **all** of the signed-in user’s rows. List search/status filters only change the table, not the CSV. Moving a card on the board (for example Interview → Applied) is included on the next export.
+- Export (list and board) downloads a fresh CSV of **all** of the signed-in user’s rows, newest board activity first (`updatedAt`). List search/status filters only change the table. Every board move (`→ Applied`, `← Interview`, Reject, and so on) and delete is in the next download: `status` and `appliedAt` match the board.
 - Columns: `id,company,role,url,status,notes,appliedAt,createdAt,updatedAt` (never `userId`).
 - Template: `/applications/import/template` (header row only).
 - Import is on the list page. Round-trip: Export → edit in Sheets → Import. Export → delete → import of the same CSV recreates your rows (`created`, not skipped for “id was not found”).

@@ -69,10 +69,6 @@ export default async function ApplicationsPage({
     status,
   });
 
-  // Always export every row for this user. List search/status only filter the
-  // table — otherwise a board move off the current status drops the row from CSV.
-  const exportHref = "/applications/export";
-
   return (
     <PageShell>
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -82,7 +78,7 @@ export default async function ApplicationsPage({
             Track roles from wishlist through offer.
           </p>
         </div>
-        <ImportCsvForm exportHref={exportHref} />
+        <ImportCsvForm />
       </div>
 
       <Card>
