@@ -44,3 +44,6 @@ next-env.d.ts
 
 # local resume PDFs
 /uploads
+
+# personal notes (deploy / interview / public checklist) — not for GitHub
+/LOCAL.txt
