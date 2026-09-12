@@ -138,7 +138,7 @@ These tests fail if `where: { userId }` is dropped from list/update/delete. No P
 
 ### Parse from resume (no AI)
 
-Upload a PDF or `.docx` on `/settings/resume`, then open `/settings/profile` and click **Parse from resume**.
+Upload a PDF or `.docx` on `/settings/resume`, then open `/settings/profile` and click **Parse from resume**. A text-based example is `fixtures/sample-resume.pdf` (rebuild with `node fixtures/generate-sample-resume.mjs`).
 
 | Field | How it is guessed |
 |---|---|

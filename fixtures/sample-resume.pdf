@@ -1,0 +1,77 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 943 >>
+stream
+BT
+/F2 20 Tf
+72 720 Td
+(Jane Marie Doe) Tj
+/F1 12 Tf
+0 -18 Td
+(Software Engineer) Tj
+0 -16 Td
+(Seattle, WA) Tj
+0 -16 Td
+(jane.doe@example.com  |  +1 \(206\) 555-0100) Tj
+0 -14 Td
+(https://www.linkedin.com/in/janedoe) Tj
+0 -14 Td
+(https://github.com/janedoe) Tj
+/F2 13 Tf
+0 -28 Td
+(Summary) Tj
+/F1 11 Tf
+0 -15 Td
+(Full-stack engineer with eight years of experience building web applications for hiring) Tj
+0 -15 Td
+(teams. Comfortable with TypeScript, React, and Postgres in production.) Tj
+/F2 13 Tf
+0 -24 Td
+(Skills) Tj
+/F1 11 Tf
+0 -15 Td
+(TypeScript, React, Node.js, PostgreSQL, Prisma) Tj
+/F2 13 Tf
+0 -24 Td
+(Experience) Tj
+/F1 11 Tf
+0 -15 Td
+(Acme Corp - Senior Software Engineer \(2022-present\)) Tj
+0 -15 Td
+(Led the careers site rebuild. Shipped application tracking internals used by 40 recruiters.) Tj
+0 -15 Td
+(Northwind Labs - Software Engineer \(2018-2022\)) Tj
+0 -15 Td
+(Built APIs and dashboards for inventory and billing.) Tj
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000001245 00000 n 
+0000001315 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1390
+%%EOF
