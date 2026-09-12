@@ -46,6 +46,38 @@ export function statusLabel(status: ApplicationStatus) {
   return status.charAt(0) + status.slice(1).toLowerCase();
 }
 
+const PIPELINE: ApplicationStatus[] = [
+  "WISHLIST",
+  "APPLIED",
+  "INTERVIEW",
+  "OFFER",
+];
+
+export function boardMoveTargets(status: ApplicationStatus) {
+  const index = PIPELINE.indexOf(status);
+  const previous = index > 0 ? PIPELINE[index - 1] : undefined;
+  const next =
+    index >= 0 && index < PIPELINE.length - 1 ? PIPELINE[index + 1] : undefined;
+  const extras: ApplicationStatus[] =
+    status === "REJECTED" ? [...PIPELINE] : ["REJECTED"];
+  const targets = [previous, next, ...extras].filter(
+    (item): item is ApplicationStatus => Boolean(item) && item !== status
+  );
+  return APPLICATION_STATUSES.filter((item) => targets.includes(item));
+}
+
+/** Arrow matches board column order: Wishlist left, Rejected right. */
+export function boardMoveLabel(
+  from: ApplicationStatus,
+  to: ApplicationStatus
+) {
+  const fromIdx = APPLICATION_STATUSES.indexOf(from);
+  const toIdx = APPLICATION_STATUSES.indexOf(to);
+  const name =
+    to === "REJECTED" && from !== "REJECTED" ? "Reject" : statusLabel(to);
+  return toIdx < fromIdx ? `← ${name}` : `→ ${name}`;
+}
+
 export function statusVariant(
   status: ApplicationStatus
 ): "default" | "secondary" | "destructive" | "outline" {

@@ -65,11 +65,11 @@ Open [http://localhost:3000](http://localhost:3000), **sign in** (or sign up), t
 
 ### Using the app
 
-**Visit** opens the job posting in a new tab (hidden when there is no URL). **Edit** opens the application. **List** is a table; **Board** is columns by status — use the move buttons on a card (`→ Applied`, `Reject`, and so on). List and board stay in sync after a status change.
+**Visit** opens the job posting in a new tab (hidden when there is no URL). **Edit** opens the application. **List** is a table; **Board** is columns by status — use the move buttons on a card. Arrows follow the columns (Wishlist left, Rejected right): Wishlist is `→ Applied` / `→ Reject`; Rejected is `← Wishlist`, `← Applied`, and so on. List and board stay in sync after a status change.
 
 **Export / Import CSV**
 
-- Export (list and board) downloads a fresh CSV of **all** of the signed-in user’s rows, newest board activity first (`updatedAt`). List search/status filters only change the table. Every board move (`→ Applied`, `← Interview`, Reject, and so on) and delete is in the next download: `status` and `appliedAt` match the board.
+- Export (list and board) downloads a fresh CSV of **all** of the signed-in user’s rows, newest board activity first (`updatedAt`). List search/status filters only change the table. Every board move (`→ Applied`, `← Interview`, `→ Reject`, and so on) and delete is in the next download: `status` and `appliedAt` match the board.
 - Columns: `id,company,role,url,status,notes,appliedAt,createdAt,updatedAt` (never `userId`).
 - Template: `/applications/import/template` (header row only).
 - Import is on the list and the board. Round-trip: Export → edit in Sheets → Import. Export → delete → import of the same CSV recreates your rows (`created`, not skipped for “id was not found”). Status accepts `APPLIED` or board labels (`Applied`, `Interview`, `Reject`). Empty `appliedAt` keeps the existing date, or stamps one when status means they applied.
