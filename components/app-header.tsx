@@ -58,12 +58,12 @@ export function AppHeader() {
             </SignOutButton>
           </Show>
           <Show when="signed-out">
-            <SignInButton>
+            <SignInButton mode="redirect">
               <button type="button" className={buttonVariants()}>
                 Sign in
               </button>
             </SignInButton>
-            <SignUpButton>
+            <SignUpButton mode="redirect">
               <button
                 type="button"
                 className={buttonVariants({ variant: "outline" })}
