@@ -15,3 +15,10 @@ export function isInAppBrowser() {
   }
   return false;
 }
+
+/** Hide Google on phones too — XChat often looks like Safari to UA checks. */
+export function shouldHideGoogleOauth() {
+  if (typeof window === "undefined") return false;
+  if (isInAppBrowser()) return true;
+  return /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+}
