@@ -69,6 +69,8 @@ Open [http://localhost:3000](http://localhost:3000), **sign in** (or sign up), t
 
 **Archive** hides an application from the default list and board without deleting it (`archivedAt`). **Show archived** (`?archived=1`) lists only archived rows with an **Archived** badge and **Restore**. Restore clears `archivedAt` so the row returns to the default views. Another user cannot archive or restore your rows. Hard delete still permanently removes the row.
 
+**Notes timeline** on `/applications/[id]` (newest first). Add dated entries; delete your own. The old single `notes` field is copied into the timeline once on first open of that application, then cleared. Create/edit no longer use a notes textarea. CSV `notes` concatenates timeline entries (and any leftover blob). Search includes timeline text. Another user cannot read, add, or delete your notes.
+
 **Export / Import CSV**
 
 - Export (list and board) downloads a fresh CSV of the signed-in user’s **active** rows (not archived), newest board activity first (`updatedAt`). List search/status filters only change the table. Every board move (`→ Applied`, `← Interview`, `→ Reject`, and so on) and delete is in the next download: `status` and `appliedAt` match the board. Archived rows are omitted (no `?archived=1` export yet).
@@ -130,6 +132,7 @@ These tests fail if `where: { userId }` is dropped from list/update/delete. No P
 - List (`/applications`)
 - Board (`/applications/board`) — columns by status; move with the buttons on each card
 - Edit any field, including status (`/applications/[id]`)
+- Notes timeline on the detail page (newest first; add/delete; legacy notes blob copied once)
 - Delete (with confirm)
 - Archive / restore — default list and board hide archived rows; **Show archived** (`?archived=1`) lists only archived with Restore
 - Filter by status
@@ -169,7 +172,7 @@ lib/resume-profile.ts Local resume heuristics (no LLM)
 lib/resume-text.ts    PDF (`unpdf`) + DOCX unzip text extract
 lib/db.ts             Prisma client singleton (hot-reload safe)
 lib/current-user.ts   requireUserId() via Clerk auth.protect()
-prisma/schema.prisma  Application (archivedAt) + Resume + Profile (userId-scoped); url = env("DATABASE_URL")
+prisma/schema.prisma  Application (archivedAt) + ApplicationNote + Resume + Profile; url = env("DATABASE_URL")
 uploads/              Local resume files when UPLOAD_DRIVER=local
 proxy.ts              Clerk clerkMiddleware (Next.js 16) — auth.protect() except /sign-in, /sign-up
 app/%5F%5Fclerk/      Node route handlers — Frontend API proxy at /__clerk

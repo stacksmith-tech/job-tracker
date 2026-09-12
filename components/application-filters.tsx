@@ -40,7 +40,7 @@ export function ApplicationFilters({
           name="q"
           key={q}
           defaultValue={q}
-          placeholder="Company, role, or notes"
+          placeholder="Company, role, or note"
         />
       </div>
 

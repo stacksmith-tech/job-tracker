@@ -15,6 +15,10 @@ export async function loadApplicationsCsv(userId: string) {
       appliedAt: true,
       createdAt: true,
       updatedAt: true,
+      timelineNotes: {
+        orderBy: { createdAt: "asc" },
+        select: { body: true },
+      },
     },
   });
 
@@ -25,7 +29,9 @@ export async function loadApplicationsCsv(userId: string) {
     application.role,
     application.url,
     application.status,
-    application.notes,
+    [application.notes, ...application.timelineNotes.map((note) => note.body)]
+      .filter(Boolean)
+      .join("\n\n") || null,
     application.appliedAt,
     application.createdAt,
     application.updatedAt,

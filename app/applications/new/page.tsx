@@ -42,8 +42,8 @@ export default async function NewApplicationPage() {
           Add application
         </h1>
         <p className="text-sm text-muted-foreground">
-          Company and role are required. Press Escape or Cancel to return to the
-          list.
+          Company and role are required. Add follow-up notes on the application
+          after you save. Press Escape or Cancel to return to the list.
         </p>
       </div>
 

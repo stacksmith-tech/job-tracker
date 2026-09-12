@@ -39,6 +39,11 @@ export function applicationListWhere(
       { company: { contains: q, mode: "insensitive" } },
       { role: { contains: q, mode: "insensitive" } },
       { notes: { contains: q, mode: "insensitive" } },
+      {
+        timelineNotes: {
+          some: { body: { contains: q, mode: "insensitive" } },
+        },
+      },
     ];
   }
 

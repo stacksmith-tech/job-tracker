@@ -12,7 +12,7 @@ export function SubmitButton({
 }: {
   children: string;
   pendingLabel: string;
-  variant?: "default" | "destructive" | "outline";
+  variant?: "default" | "destructive" | "outline" | "ghost";
   size?: "default" | "sm" | "xs";
   disabled?: boolean;
 }) {

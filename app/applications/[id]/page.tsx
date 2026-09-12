@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { updateApplication } from "@/app/actions/applications";
 import { ApplicationForm } from "@/components/application-form";
+import { ApplicationNotes } from "@/components/application-notes";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -20,6 +21,10 @@ import { statusLabel } from "@/lib/application-status";
 import { postingUrl } from "@/lib/job-url";
 import { runDb } from "@/lib/db";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
+import {
+  listApplicationNotes,
+  migrateLegacyNotes,
+} from "@/lib/application-notes";
 
 export const dynamic = "force-dynamic";
 
@@ -31,21 +36,27 @@ export default async function ApplicationDetailPage({
   const { id } = await params;
   const userId = await requireUserId();
 
-  const loaded = await runDb((db) =>
-    Promise.all([
-      db.application.findFirst({
-        where: { id, userId },
-      }),
+  const loaded = await runDb(async (db) => {
+    const application = await db.application.findFirst({
+      where: { id, userId },
+    });
+    if (!application) {
+      return { application: null, currentResume: null, notes: [] };
+    }
+    await migrateLegacyNotes(userId, application.id);
+    const [currentResume, notes] = await Promise.all([
       db.resume.findUnique({
         where: { userId },
         select: { id: true, fileName: true },
       }),
-    ])
-  );
+      listApplicationNotes(userId, application.id),
+    ]);
+    return { application, currentResume, notes: notes ?? [] };
+  });
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const [application, currentResume] = loaded.data;
+  const { application, currentResume, notes } = loaded.data;
 
   if (!application) {
     notFound();
@@ -77,6 +88,20 @@ export default async function ApplicationDetailPage({
           )}
         </div>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Notes</CardTitle>
+          <CardDescription>
+            Newest first. Add dated entries for screens, follow-ups, and
+            offers. Old notes from the previous single field are copied here
+            once.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ApplicationNotes applicationId={application.id} notes={notes} />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

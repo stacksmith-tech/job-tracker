@@ -20,7 +20,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SubmitButton } from "@/components/submit-button";
-import { Textarea } from "@/components/ui/textarea";
 
 type ApplicationFormValues = {
   company?: string;
@@ -160,16 +159,6 @@ export function ApplicationForm({
           }
         />
         <FieldError id="appliedAt-error" message={fieldErrors.appliedAt} />
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="notes">Notes</Label>
-        <Textarea
-          id="notes"
-          name="notes"
-          placeholder="Recruiter, referral, follow-up…"
-          defaultValue={values?.notes ?? ""}
-        />
       </div>
 
       {currentResume ? (

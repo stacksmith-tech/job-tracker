@@ -40,18 +40,31 @@ model Application {
   role       String
   url        String?
   status     ApplicationStatus @default(WISHLIST)
-  notes      String?
-  appliedAt  DateTime?
-  archivedAt DateTime?
-  resumeId   String?
-  resume     Resume?           @relation(fields: [resumeId], references: [id], onDelete: SetNull)
-  createdAt  DateTime          @default(now())
-  updatedAt  DateTime          @updatedAt
+  notes         String?
+  appliedAt     DateTime?
+  archivedAt    DateTime?
+  resumeId      String?
+  resume        Resume?            @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  timelineNotes ApplicationNote[]
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
 
   @@index([userId])
   @@index([userId, archivedAt])
   @@index([status])
   @@index([company])
+}
+
+model ApplicationNote {
+  id            String      @id @default(cuid())
+  applicationId String
+  userId        String
+  body          String
+  createdAt     DateTime    @default(now())
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, createdAt])
+  @@index([userId])
 }
 
 model Profile {
