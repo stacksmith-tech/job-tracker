@@ -21,9 +21,15 @@ export async function createApplicationRecord(
   });
 }
 
-export async function listApplicationRecords(userId: string) {
+export async function listApplicationRecords(
+  userId: string,
+  options?: { archived?: boolean }
+) {
   return prisma.application.findMany({
-    where: { userId },
+    where: {
+      userId,
+      archivedAt: options?.archived ? { not: null } : null,
+    },
     orderBy: { createdAt: "desc" },
   });
 }
@@ -77,6 +83,26 @@ export async function findApplicationForUser(userId: string, id: string) {
   return prisma.application.findFirst({
     where: { id, userId },
   });
+}
+
+export async function setApplicationArchivedRecord(
+  userId: string,
+  id: string,
+  archived: boolean
+) {
+  const existing = await prisma.application.findFirst({
+    where: { id, userId },
+    select: { id: true },
+  });
+  if (!existing) {
+    return { count: 0 };
+  }
+
+  await prisma.application.update({
+    where: { id: existing.id },
+    data: { archivedAt: archived ? new Date() : null },
+  });
+  return { count: 1 };
 }
 
 export type ImportRowResult = {

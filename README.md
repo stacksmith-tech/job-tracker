@@ -67,9 +67,11 @@ Open [http://localhost:3000](http://localhost:3000), **sign in** (or sign up), t
 
 **Visit** opens the job posting in a new tab (hidden when there is no URL). **Edit** opens the application. **List** is a table; **Board** is columns by status — use the move buttons on a card. Arrows follow the columns (Wishlist left, Rejected right): Wishlist is `→ Applied` / `→ Reject`; Rejected is `← Wishlist`, `← Applied`, and so on. List and board stay in sync after a status change.
 
+**Archive** hides an application from the default list and board without deleting it (`archivedAt`). **Show archived** (`?archived=1`) lists only archived rows with an **Archived** badge and **Restore**. Restore clears `archivedAt` so the row returns to the default views. Another user cannot archive or restore your rows. Hard delete still permanently removes the row.
+
 **Export / Import CSV**
 
-- Export (list and board) downloads a fresh CSV of **all** of the signed-in user’s rows, newest board activity first (`updatedAt`). List search/status filters only change the table. Every board move (`→ Applied`, `← Interview`, `→ Reject`, and so on) and delete is in the next download: `status` and `appliedAt` match the board.
+- Export (list and board) downloads a fresh CSV of the signed-in user’s **active** rows (not archived), newest board activity first (`updatedAt`). List search/status filters only change the table. Every board move (`→ Applied`, `← Interview`, `→ Reject`, and so on) and delete is in the next download: `status` and `appliedAt` match the board. Archived rows are omitted (no `?archived=1` export yet).
 - Columns: `id,company,role,url,status,notes,appliedAt,createdAt,updatedAt` (never `userId`).
 - Template: `/applications/import/template` (header row only).
 - Import is on the list and the board. Round-trip: Export → edit in Sheets → Import. Export → delete → import of the same CSV recreates your rows (`created`, not skipped for “id was not found”). Status accepts `APPLIED` or board labels (`Applied`, `Interview`, `Reject`). Empty `appliedAt` keeps the existing date, or stamps one when status means they applied.
@@ -129,9 +131,10 @@ These tests fail if `where: { userId }` is dropped from list/update/delete. No P
 - Board (`/applications/board`) — columns by status; move with the buttons on each card
 - Edit any field, including status (`/applications/[id]`)
 - Delete (with confirm)
+- Archive / restore — default list and board hide archived rows; **Show archived** (`?archived=1`) lists only archived with Restore
 - Filter by status
 - Search company, role, or notes
-- Export CSV (`/applications/export`) — signed-in user’s rows only; on the list page it uses the current search/status filters when those query params are set
+- Export CSV (`/applications/export`) — signed-in user’s **active** (non-archived) rows only
 - Import CSV — same columns as export; updates your rows when `id` matches, creates (new id) when `id` is missing or not found for you, skips another user’s `id`; per-row error summary
 - Resume (`/settings/resume`) — one file per user, PDF or Word (.docx), 5 MB max. Production stores private blobs at `resumes/<userId>/<id>.pdf` or `.docx`. Locally, `UPLOAD_DRIVER=local` uses `uploads/`. Download/replace/delete; attach on create/edit. `.doc` is not supported.
 - Profile (`/settings/profile`) — one row per user. **Parse from resume** extracts text locally (no LLM): PDF via `unpdf`, DOCX by unzipping `word/document.xml`. Heuristics fill name, email, phone, location, LinkedIn/GitHub, headline, summary, and skills. Suggestions are **not** saved until you confirm. Applications (company/role/url) stay manual. Scanned image-only PDFs are not OCR’d.
@@ -166,7 +169,7 @@ lib/resume-profile.ts Local resume heuristics (no LLM)
 lib/resume-text.ts    PDF (`unpdf`) + DOCX unzip text extract
 lib/db.ts             Prisma client singleton (hot-reload safe)
 lib/current-user.ts   requireUserId() via Clerk auth.protect()
-prisma/schema.prisma  Application + Resume + Profile (userId-scoped); url = env("DATABASE_URL")
+prisma/schema.prisma  Application (archivedAt) + Resume + Profile (userId-scoped); url = env("DATABASE_URL")
 uploads/              Local resume files when UPLOAD_DRIVER=local
 proxy.ts              Clerk clerkMiddleware (Next.js 16) — auth.protect() except /sign-in, /sign-up
 app/%5F%5Fclerk/      Node route handlers — Frontend API proxy at /__clerk

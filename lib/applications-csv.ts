@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 
 export async function loadApplicationsCsv(userId: string) {
   const applications = await prisma.application.findMany({
-    where: { userId },
+    where: { userId, archivedAt: null },
     orderBy: { updatedAt: "desc" },
     select: {
       id: true,

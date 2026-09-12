@@ -18,9 +18,11 @@ import Link from "next/link";
 export function ApplicationFilters({
   q,
   status,
+  archived = false,
 }: {
   q: string;
   status?: ApplicationStatus;
+  archived?: boolean;
 }) {
   const hasFilters = Boolean(q || status);
 
@@ -30,6 +32,7 @@ export function ApplicationFilters({
       action="/applications"
       className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:flex-wrap sm:items-end"
     >
+      {archived ? <input type="hidden" name="archived" value="1" /> : null}
       <div className="flex min-w-56 flex-1 flex-col gap-2">
         <Label htmlFor="q">Search</Label>
         <Input
@@ -62,7 +65,7 @@ export function ApplicationFilters({
         <Button type="submit">Apply</Button>
         {hasFilters ? (
           <Link
-            href="/applications"
+            href={archived ? "/applications?archived=1" : "/applications"}
             className={buttonVariants({ variant: "outline" })}
           >
             Clear

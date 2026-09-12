@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  archiveApplication,
   createApplication,
   deleteApplication,
+  restoreApplication,
   updateApplication,
   updateApplicationStatus,
 } from "@/app/actions/applications";
@@ -93,6 +95,50 @@ describe("per-user application isolation", () => {
     const still = await prisma.application.findUnique({ where: { id: theirs.id } });
     expect(still).not.toBeNull();
     expect(still?.company).toBe("KeepMe");
+  });
+
+  it("archive hides from the default list and restore brings it back", async () => {
+    const row = await seedOwned(USER_A, "ArchiveMe");
+    await archiveApplication(row.id);
+
+    const archived = await prisma.application.findUnique({
+      where: { id: row.id },
+    });
+    expect(archived?.archivedAt).toBeInstanceOf(Date);
+    expect(await listApplicationRecords(USER_A)).toHaveLength(0);
+    expect(await listApplicationRecords(USER_A, { archived: true })).toHaveLength(
+      1
+    );
+
+    await restoreApplication(row.id);
+    const restored = await prisma.application.findUnique({
+      where: { id: row.id },
+    });
+    expect(restored?.archivedAt).toBeNull();
+    expect(await listApplicationRecords(USER_A)).toHaveLength(1);
+  });
+
+  it("archive/restore with another user’s id does not change their row", async () => {
+    const theirs = await seedOwned(USER_B, "KeepMe");
+    await expect(archiveApplication(theirs.id)).rejects.toThrow(
+      "Application not found."
+    );
+    expect(
+      (await prisma.application.findUnique({ where: { id: theirs.id } }))
+        ?.archivedAt
+    ).toBeNull();
+
+    await prisma.application.update({
+      where: { id: theirs.id },
+      data: { archivedAt: new Date() },
+    });
+    await expect(restoreApplication(theirs.id)).rejects.toThrow(
+      "Application not found."
+    );
+    expect(
+      (await prisma.application.findUnique({ where: { id: theirs.id } }))
+        ?.archivedAt
+    ).toBeInstanceOf(Date);
   });
 
   it("updateStatus with another user’s id does not change their status", async () => {

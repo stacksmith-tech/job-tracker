@@ -9,20 +9,26 @@ function firstString(value: string | string[] | undefined) {
 export function parseApplicationListQuery(searchParams: {
   q?: string | string[];
   status?: string | string[];
+  archived?: string | string[];
 }) {
   const q = firstString(searchParams.q)?.trim() ?? "";
   const statusRaw = firstString(searchParams.status)?.trim() ?? "";
   const status = isApplicationStatus(statusRaw) ? statusRaw : undefined;
+  const archived = firstString(searchParams.archived)?.trim() === "1";
 
-  return { q, status };
+  return { q, status, archived };
 }
 
 export function applicationListWhere(
   userId: string,
   q: string,
-  status?: ApplicationStatus
+  status?: ApplicationStatus,
+  archived = false
 ): Prisma.ApplicationWhereInput {
-  const where: Prisma.ApplicationWhereInput = { userId };
+  const where: Prisma.ApplicationWhereInput = {
+    userId,
+    archivedAt: archived ? { not: null } : null,
+  };
 
   if (status) {
     where.status = status;
@@ -37,4 +43,16 @@ export function applicationListWhere(
   }
 
   return where;
+}
+
+export function applicationsHref(
+  path: "/applications" | "/applications/board",
+  options: { q?: string; status?: ApplicationStatus; archived?: boolean } = {}
+) {
+  const params = new URLSearchParams();
+  if (options.archived) params.set("archived", "1");
+  if (options.q) params.set("q", options.q);
+  if (options.status) params.set("status", options.status);
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
 }

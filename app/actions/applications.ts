@@ -9,6 +9,7 @@ import { isApplicationStatus } from "@/lib/application-status";
 import {
   createApplicationRecord,
   deleteApplicationRecord,
+  setApplicationArchivedRecord,
   updateApplicationRecord,
   updateApplicationStatusRecord,
 } from "@/lib/applications-store";
@@ -203,5 +204,23 @@ export async function updateApplicationStatus(
     throw new Error("Application not found.");
   }
 
+  revalidateApplication(id);
+}
+
+export async function archiveApplication(id: string) {
+  const userId = await requireUserId();
+  const result = await setApplicationArchivedRecord(userId, id, true);
+  if (result.count === 0) {
+    throw new Error("Application not found.");
+  }
+  revalidateApplication(id);
+}
+
+export async function restoreApplication(id: string) {
+  const userId = await requireUserId();
+  const result = await setApplicationArchivedRecord(userId, id, false);
+  if (result.count === 0) {
+    throw new Error("Application not found.");
+  }
   revalidateApplication(id);
 }

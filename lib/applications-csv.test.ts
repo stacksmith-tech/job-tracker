@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ApplicationStatus } from "@prisma/client";
 import {
+  archiveApplication,
   deleteApplication,
   updateApplicationStatus,
 } from "@/app/actions/applications";
@@ -101,6 +102,32 @@ describe("board actions appear in CSV export", () => {
     const table = csvTable(await loadApplicationsCsv(USER_A));
     expect(table.rows[0]?.[table.id]).toBe(second.id);
     expect(table.rows[0]?.[table.status]).toBe("INTERVIEW");
+  });
+
+  it("archived rows are omitted from CSV export", async () => {
+    const active = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "ActiveCo",
+        role: "Engineer",
+        status: "APPLIED",
+      },
+    });
+    const hidden = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "HiddenCo",
+        role: "Engineer",
+        status: "INTERVIEW",
+      },
+    });
+
+    await archiveApplication(hidden.id);
+
+    const table = csvTable(await loadApplicationsCsv(USER_A));
+    const ids = table.rows.map((cells) => cells[table.id]);
+    expect(ids).toContain(active.id);
+    expect(ids).not.toContain(hidden.id);
   });
 
   it("board delete removes the row from CSV", async () => {

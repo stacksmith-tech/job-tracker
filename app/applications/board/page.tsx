@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { ArchiveApplicationButton } from "@/components/archive-application-button";
 import { BoardStatusButtons } from "@/components/board-status-buttons";
 import { DeleteApplicationButton } from "@/components/delete-application-button";
 import { ImportCsvForm } from "@/components/import-csv-form";
+import { RestoreApplicationButton } from "@/components/restore-application-button";
 import { VisitLink } from "@/components/visit-link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -12,6 +14,7 @@ import {
   statusLabel,
   statusVariant,
 } from "@/lib/application-status";
+import { applicationsHref, parseApplicationListQuery } from "@/lib/application-query";
 import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
@@ -19,18 +22,30 @@ import type { Application, ApplicationStatus } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
-export default async function ApplicationsBoardPage() {
+export default async function ApplicationsBoardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ archived?: string }>;
+}) {
   const userId = await requireUserId();
+  const { archived } = parseApplicationListQuery(await searchParams);
   const loaded = await runDb((db) =>
-    db.application.findMany({
-      where: { userId },
-      orderBy: { updatedAt: "desc" },
-    })
+    Promise.all([
+      db.application.findMany({
+        where: {
+          userId,
+          archivedAt: archived ? { not: null } : null,
+        },
+        orderBy: { updatedAt: "desc" },
+      }),
+      db.application.count({ where: { userId, archivedAt: { not: null } } }),
+      db.application.count({ where: { userId, archivedAt: null } }),
+    ])
   );
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const applications = loaded.data;
+  const [applications, archivedCount, activeCount] = loaded.data;
 
   const grouped = Object.fromEntries(
     APPLICATION_STATUSES.map((status) => [
@@ -45,11 +60,24 @@ export default async function ApplicationsBoardPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Board</h1>
           <p className="text-sm text-muted-foreground">
-            Move cards between statuses. Visit opens the posting; Edit opens
-            details.
+            {archived
+              ? "Archived cards only. Restore to put them back on the active board."
+              : "Move cards between statuses. Visit opens the posting; Edit opens details."}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
+          {archivedCount > 0 || archived ? (
+            <Link
+              href={applicationsHref("/applications/board", {
+                archived: !archived,
+              })}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              {archived
+                ? `Show active (${activeCount})`
+                : `Show archived (${archivedCount})`}
+            </Link>
+          ) : null}
           <ImportCsvForm />
           <Link href="/applications/new" className={buttonVariants()}>
             Add application
@@ -59,13 +87,26 @@ export default async function ApplicationsBoardPage() {
 
       {applications.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed py-16 text-center">
-          <p className="font-medium">No applications yet</p>
-          <p className="text-sm text-muted-foreground">
-            Add one to see it on the board.
+          <p className="font-medium">
+            {archived ? "No archived applications" : "No applications yet"}
           </p>
-          <Link href="/applications/new" className={buttonVariants()}>
-            Add your first application
-          </Link>
+          <p className="text-sm text-muted-foreground">
+            {archived
+              ? "Archive a card from the active board to see it here."
+              : "Add one to see it on the board."}
+          </p>
+          {archived ? (
+            <Link
+              href="/applications/board"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Show active
+            </Link>
+          ) : (
+            <Link href="/applications/new" className={buttonVariants()}>
+              Add your first application
+            </Link>
+          )}
         </div>
       ) : null}
 
@@ -115,6 +156,11 @@ export default async function ApplicationsBoardPage() {
                         application.createdAt
                       )}
                     </p>
+                    {archived ? (
+                      <Badge variant="outline" className="mt-2">
+                        Archived
+                      </Badge>
+                    ) : null}
                     <div className="mt-3 flex flex-wrap items-center gap-1">
                       <VisitLink url={application.url} size="xs" />
                       <Link
@@ -126,6 +172,18 @@ export default async function ApplicationsBoardPage() {
                       >
                         Edit
                       </Link>
+                      {archived ? (
+                        <RestoreApplicationButton
+                          id={application.id}
+                          size="xs"
+                        />
+                      ) : (
+                        <ArchiveApplicationButton
+                          id={application.id}
+                          company={application.company}
+                          size="xs"
+                        />
+                      )}
                       <DeleteApplicationButton
                         id={application.id}
                         company={application.company}

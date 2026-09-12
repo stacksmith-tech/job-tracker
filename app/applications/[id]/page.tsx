@@ -10,7 +10,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ArchiveApplicationButton } from "@/components/archive-application-button";
 import { DeleteApplicationButton } from "@/components/delete-application-button";
+import { RestoreApplicationButton } from "@/components/restore-application-button";
 import { VisitLink } from "@/components/visit-link";
 import { PageShell } from "@/components/page-shell";
 import { requireUserId } from "@/lib/current-user";
@@ -65,6 +67,7 @@ export default async function ApplicationDetailPage({
         </h1>
         <p className="text-sm text-muted-foreground">
           {application.role} · {statusLabel(application.status)}
+          {application.archivedAt ? " · Archived" : ""}
         </p>
         <div className="mt-3">
           {postingUrl(application.url) ? (
@@ -99,6 +102,27 @@ export default async function ApplicationDetailPage({
               </Link>
             }
           />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{application.archivedAt ? "Restore" : "Archive"}</CardTitle>
+          <CardDescription>
+            {application.archivedAt
+              ? "Put this application back on the default list and board."
+              : "Hide this application from the default list and board. It is not deleted."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {application.archivedAt ? (
+            <RestoreApplicationButton id={application.id} />
+          ) : (
+            <ArchiveApplicationButton
+              id={application.id}
+              company={application.company}
+            />
+          )}
         </CardContent>
       </Card>
 
