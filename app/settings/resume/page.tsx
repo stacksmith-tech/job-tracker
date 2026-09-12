@@ -40,7 +40,14 @@ export default async function ResumeSettingsPage() {
         </Link>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Resume</h1>
         <p className="text-sm text-muted-foreground">
-          One resume per account (PDF or Word). .doc is not supported.
+          One resume per account (PDF or Word). .doc is not supported.{" "}
+          <Link
+            href="/settings/profile"
+            className="underline-offset-4 hover:underline"
+          >
+            Parse into profile
+          </Link>
+          .
         </p>
       </div>
 

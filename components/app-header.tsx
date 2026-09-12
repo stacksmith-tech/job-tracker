@@ -38,6 +38,12 @@ export function AppHeader() {
             >
               Resume
             </Link>
+            <Link
+              href="/settings/profile"
+              className={buttonVariants({ variant: "ghost" })}
+            >
+              Profile
+            </Link>
             <Link href="/applications/new" className={buttonVariants()}>
               Add application
             </Link>

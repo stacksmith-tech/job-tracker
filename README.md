@@ -134,19 +134,39 @@ These tests fail if `where: { userId }` is dropped from list/update/delete. No P
 - Export CSV (`/applications/export`) — signed-in user’s rows only; on the list page it uses the current search/status filters when those query params are set
 - Import CSV — same columns as export; updates your rows when `id` matches, creates (new id) when `id` is missing or not found for you, skips another user’s `id`; per-row error summary
 - Resume (`/settings/resume`) — one file per user, PDF or Word (.docx), 5 MB max. Production stores private blobs at `resumes/<userId>/<id>.pdf` or `.docx`. Locally, `UPLOAD_DRIVER=local` uses `uploads/`. Download/replace/delete; attach on create/edit. `.doc` is not supported.
+- Profile (`/settings/profile`) — one row per user. **Parse from resume** extracts text locally (no LLM): PDF via `unpdf`, DOCX by unzipping `word/document.xml`. Heuristics fill name, email, phone, location, LinkedIn/GitHub, headline, summary, and skills. Suggestions are **not** saved until you confirm. Applications (company/role/url) stay manual. Scanned image-only PDFs are not OCR’d.
+
+### Parse from resume (no AI)
+
+Upload a PDF or `.docx` on `/settings/resume`, then open `/settings/profile` and click **Parse from resume**.
+
+| Field | How it is guessed |
+|---|---|
+| Email | First `user@host.tld` |
+| Phone | First 10–15 digit phone-like token |
+| LinkedIn / GitHub | First matching URL (protocol optional) |
+| Name | Line above the email, else first line that looks like a person name |
+| Headline | Short line immediately after the name |
+| Location | First `City, ST` |
+| Skills | Block after a Skills / Technical Skills heading; split on commas, pipes, bullets |
+| Summary | Block after Summary / Profile / About, capped at 500 characters |
+
+Please check the form — the banner says “Parsed automatically — please check before saving.” Errors: no resume uploaded, unreadable/corrupt file, empty text (“try a text-based PDF”). Another user cannot parse or read your resume or profile. No OpenAI (or other paid) API is called.
 
 ## Project layout
 
 ```
 .env.example          Placeholder env vars (no secrets)
-app/                  App Router pages (`/applications`, `/board`, `/new`, `/[id]`, `/settings/resume`, `/sign-in`)
-app/actions/          Server Actions (create / update / delete / status / resume, auth-scoped)
+app/                  App Router pages (`/applications`, `/board`, `/new`, `/[id]`, `/settings/resume`, `/settings/profile`, `/sign-in`)
+app/actions/          Server Actions (create / update / delete / status / resume / profile, auth-scoped)
 app/api/resumes/      Authenticated resume download
 components/           Shared header, forms, shadcn/ui
 lib/applications-store.ts  userId-scoped Prisma helpers used by actions
+lib/resume-profile.ts Local resume heuristics (no LLM)
+lib/resume-text.ts    PDF (`unpdf`) + DOCX unzip text extract
 lib/db.ts             Prisma client singleton (hot-reload safe)
 lib/current-user.ts   requireUserId() via Clerk auth.protect()
-prisma/schema.prisma  Application + Resume (userId-scoped); url = env("DATABASE_URL")
+prisma/schema.prisma  Application + Resume + Profile (userId-scoped); url = env("DATABASE_URL")
 uploads/              Local resume files when UPLOAD_DRIVER=local
 proxy.ts              Clerk clerkMiddleware (Next.js 16) — auth.protect() except /sign-in, /sign-up
 app/%5F%5Fclerk/      Node route handlers — Frontend API proxy at /__clerk
@@ -202,6 +222,8 @@ Set every production-applicable key from `.env.example`:
 ### Resume files (Vercel Blob)
 
 Production stores private blobs at `resumes/<userId>/<uuid>.pdf` or `.docx`. Download goes through `/api/resumes/<id>` after `auth()` and a `userId` ownership check — another user cannot fetch by id.
+
+Profile parse reads that same owned file in a Server Action (Node). No extra env vars. Apply the `Profile` table with `prisma db push` (use the unpooled Neon URL) before using `/settings/profile`.
 
 1. Vercel Dashboard → Storage → Create Blob store (private).
 2. Connect it to the project so `BLOB_READ_WRITE_TOKEN` is in Production (and Preview if you want).

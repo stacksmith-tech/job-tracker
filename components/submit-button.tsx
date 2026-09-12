@@ -8,16 +8,23 @@ export function SubmitButton({
   pendingLabel,
   variant = "default",
   size = "default",
+  disabled = false,
 }: {
   children: string;
   pendingLabel: string;
   variant?: "default" | "destructive" | "outline";
   size?: "default" | "sm" | "xs";
+  disabled?: boolean;
 }) {
   const { pending } = useFormStatus();
 
   return (
-    <Button type="submit" variant={variant} size={size} disabled={pending}>
+    <Button
+      type="submit"
+      variant={variant}
+      size={size}
+      disabled={pending || disabled}
+    >
       {pending ? pendingLabel : children}
     </Button>
   );

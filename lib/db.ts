@@ -9,7 +9,9 @@ function createPrismaClient() {
 }
 
 function isCurrentClient(client: PrismaClient | undefined): client is PrismaClient {
-  return Boolean(client && "resume" in client && client.resume);
+  return Boolean(
+    client && "resume" in client && "profile" in client && client.resume
+  );
 }
 
 export const prisma = isCurrentClient(globalForPrisma.prisma)

@@ -230,6 +230,28 @@ export async function deleteResumeFile(
   }
 }
 
+export async function streamToBuffer(stream: ReadableStream) {
+  const reader = stream.getReader();
+  const chunks: Buffer[] = [];
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks);
+}
+
+export async function readResumeBuffer(
+  userId: string,
+  storedName: string,
+  blobUrl?: string | null,
+  pathname?: string | null
+) {
+  const file = await readResumeFile(userId, storedName, blobUrl, pathname);
+  if (!file) return null;
+  return streamToBuffer(file.stream);
+}
+
 export async function readResumeFile(
   userId: string,
   storedName: string,

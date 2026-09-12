@@ -51,3 +51,21 @@ model Application {
   @@index([status])
   @@index([company])
 }
+
+model Profile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  fullName    String?
+  email       String?
+  phone       String?
+  location    String?
+  linkedinUrl String?
+  githubUrl   String?
+  headline    String?
+  summary     String?
+  skills      String[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}

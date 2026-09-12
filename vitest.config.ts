@@ -9,6 +9,7 @@ export default defineConfig({
     env: {
       DATABASE_URL:
         "postgresql://job:job@localhost:5432/job_tracker_test?schema=public",
+      UPLOAD_DRIVER: "local",
     },
   },
   resolve: {

@@ -18,6 +18,7 @@ export type ResumeActionState = {
 
 function revalidateResume() {
   revalidatePath("/settings/resume");
+  revalidatePath("/settings/profile");
   revalidatePath("/applications");
   revalidatePath("/applications/new");
   revalidatePath("/applications/board");
