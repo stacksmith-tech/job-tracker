@@ -16,10 +16,15 @@ import { DeleteApplicationButton } from "@/components/delete-application-button"
 import { RestoreApplicationButton } from "@/components/restore-application-button";
 import { VisitLink } from "@/components/visit-link";
 import { PageShell } from "@/components/page-shell";
+import { RadarCard } from "@/components/radar-card";
 import { requireUserId } from "@/lib/current-user";
-import { statusLabel } from "@/lib/application-status";
+import { statusLabel, toDateInputValue } from "@/lib/application-status";
 import { postingUrl } from "@/lib/job-url";
 import { runDb } from "@/lib/db";
+import {
+  buildFollowUpDraft,
+  evaluateApplicationRadar,
+} from "@/lib/pipeline-radar";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 import {
   listApplicationNotes,
@@ -41,28 +46,75 @@ export default async function ApplicationDetailPage({
       where: { id, userId },
     });
     if (!application) {
-      return { application: null, currentResume: null, notes: [] };
+      return {
+        application: null,
+        currentResume: null,
+        notes: [],
+        profile: null,
+      };
     }
     await migrateLegacyNotes(userId, application.id);
-    const [currentResume, notes] = await Promise.all([
+    const [currentResume, notes, profile] = await Promise.all([
       db.resume.findUnique({
         where: { userId },
         select: { id: true, fileName: true },
       }),
       listApplicationNotes(userId, application.id),
+      db.profile.findUnique({
+        where: { userId },
+        select: {
+          fullName: true,
+          email: true,
+          phone: true,
+          linkedinUrl: true,
+          githubUrl: true,
+        },
+      }),
     ]);
-    return { application, currentResume, notes: notes ?? [] };
+    return { application, currentResume, notes: notes ?? [], profile };
   });
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const { application, currentResume, notes } = loaded.data;
+  const { application, currentResume, notes, profile } = loaded.data;
 
   if (!application) {
     notFound();
   }
 
   const updateAction = updateApplication.bind(null, application.id);
+  const radarEval =
+    !application.archivedAt && application.status !== "REJECTED"
+      ? evaluateApplicationRadar(application)
+      : null;
+  const radarItem = radarEval
+    ? {
+        id: application.id,
+        company: application.company,
+        role: application.role,
+        url: application.url,
+        status: application.status,
+        urgency: radarEval.urgency,
+        isGhosted: radarEval.isGhosted,
+        reason: radarEval.reason,
+        daysSinceTouch: radarEval.daysSinceTouch,
+        followUpDateValue: toDateInputValue(
+          application.followUpAt ?? radarEval.nextFollowUpAt
+        ),
+        nextFollowUpLabel: (
+          application.followUpAt ?? radarEval.nextFollowUpAt
+        )?.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+        }) ?? null,
+        lastFollowedUpLabel:
+          application.lastFollowedUpAt?.toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+          }) ?? null,
+        draft: buildFollowUpDraft(application, profile),
+      }
+    : null;
 
   return (
     <PageShell width="narrow">
@@ -88,6 +140,25 @@ export default async function ApplicationDetailPage({
           )}
         </div>
       </div>
+
+      {radarItem ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Follow-up &amp; email draft</CardTitle>
+            <CardDescription>
+              Auto-scheduled check-in with a tailored follow-up template using
+              your profile details.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RadarCard
+              item={radarItem}
+              compact
+              defaultExpanded={radarItem.urgency === "overdue"}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>

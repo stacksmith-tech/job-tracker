@@ -185,10 +185,24 @@ async function main() {
   loadEnvFile(resolve(process.cwd(), ".env"), false);
   loadEnvFile(resolve(process.cwd(), ".env.local"), true);
 
-  const userId = process.env.SEED_USER_ID?.trim();
+  const seedEmail = process.env.SEED_USER_EMAIL?.trim().toLowerCase();
+  let userId = process.env.SEED_USER_ID?.trim();
+  if (!userId && seedEmail) {
+    const user = await prisma.user.findUnique({
+      where: { email: seedEmail },
+      select: { id: true },
+    });
+    if (!user) {
+      console.error(
+        `No user found with email ${seedEmail}. Sign up first, then run npm run seed.`
+      );
+      process.exit(1);
+    }
+    userId = user.id;
+  }
   if (!userId) {
     console.error(
-      "Set SEED_USER_ID to your Clerk user id (Profile → or from the session)"
+      "Set SEED_USER_EMAIL (recommended) or SEED_USER_ID in .env.local"
     );
     process.exit(1);
   }

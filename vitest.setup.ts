@@ -71,6 +71,8 @@ beforeAll(async () => {
 
 async function wipeTestTables() {
   const { prisma } = await import("@/lib/db");
+  await prisma.session.deleteMany();
+  await prisma.user.deleteMany();
   await prisma.applicationNote.deleteMany();
   await prisma.application.deleteMany();
   await prisma.profile.deleteMany();

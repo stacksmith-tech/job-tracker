@@ -17,6 +17,7 @@ import {
 import { applicationsHref, parseApplicationListQuery } from "@/lib/application-query";
 import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
+import { evaluateApplicationRadar } from "@/lib/pipeline-radar";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 import type { Application, ApplicationStatus } from "@prisma/client";
 
@@ -133,71 +134,108 @@ export default async function ApplicationsBoardPage({
                   No {statusLabel(status).toLowerCase()} applications
                 </p>
               ) : (
-                grouped[status].map((application) => (
-                  <article
-                    key={application.id}
-                    className="rounded-lg border bg-background p-3 shadow-sm"
-                  >
-                    <p
-                      className="truncate font-semibold leading-snug"
-                      title={application.company}
+                grouped[status].map((application) => {
+                  const radar = archived
+                    ? null
+                    : evaluateApplicationRadar(application);
+                  return (
+                    <article
+                      key={application.id}
+                      className="rounded-lg border bg-background p-3 shadow-sm"
                     >
-                      {application.company}
-                    </p>
-                    <p
-                      className="truncate text-sm text-muted-foreground"
-                      title={application.role}
-                    >
-                      {application.role}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatApplicationDate(
-                        application.appliedAt,
-                        application.createdAt
-                      )}
-                    </p>
-                    {archived ? (
-                      <Badge variant="outline" className="mt-2">
-                        Archived
-                      </Badge>
-                    ) : null}
-                    <div className="mt-3 flex flex-wrap items-center gap-1">
-                      <VisitLink url={application.url} size="xs" />
-                      <Link
-                        href={`/applications/${application.id}`}
-                        className={buttonVariants({
-                          variant: "outline",
-                          size: "xs",
-                        })}
+                      <p
+                        className="truncate font-semibold leading-snug"
+                        title={application.company}
                       >
-                        Edit
-                      </Link>
+                        {application.company}
+                      </p>
+                      <p
+                        className="truncate text-sm text-muted-foreground"
+                        title={application.role}
+                      >
+                        {application.role}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatApplicationDate(
+                          application.appliedAt,
+                          application.createdAt
+                        )}
+                      </p>
+                      {radar &&
+                      (radar.urgency === "overdue" ||
+                        radar.urgency === "due_soon") ? (
+                        <div className="mt-2">
+                          <Link href="/applications/radar">
+                            <Badge
+                              variant="outline"
+                              className={
+                                radar.isGhosted
+                                  ? "border-red-500/30 bg-red-500/10 text-red-700"
+                                  : radar.urgency === "overdue"
+                                    ? "border-amber-500/35 bg-amber-500/15 text-amber-800"
+                                    : "border-sky-500/35 bg-sky-500/15 text-sky-800"
+                              }
+                            >
+                              {radar.isGhosted
+                                ? `Ghosted? · ${radar.daysSinceTouch}d`
+                                : radar.urgency === "overdue"
+                                  ? "Follow up due"
+                                  : "Follow up soon"}
+                            </Badge>
+                          </Link>
+                        </div>
+                      ) : radar?.nextFollowUpAt ? (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          Check-in{" "}
+                          {radar.nextFollowUpAt.toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                          })}
+                        </p>
+                      ) : null}
                       {archived ? (
-                        <RestoreApplicationButton
-                          id={application.id}
-                          size="xs"
-                        />
-                      ) : (
-                        <ArchiveApplicationButton
+                        <Badge variant="outline" className="mt-2">
+                          Archived
+                        </Badge>
+                      ) : null}
+                      <div className="mt-3 flex flex-wrap items-center gap-1">
+                        <VisitLink url={application.url} size="xs" />
+                        <Link
+                          href={`/applications/${application.id}`}
+                          className={buttonVariants({
+                            variant: "outline",
+                            size: "xs",
+                          })}
+                        >
+                          Edit
+                        </Link>
+                        {archived ? (
+                          <RestoreApplicationButton
+                            id={application.id}
+                            size="xs"
+                          />
+                        ) : (
+                          <ArchiveApplicationButton
+                            id={application.id}
+                            company={application.company}
+                            size="xs"
+                          />
+                        )}
+                        <DeleteApplicationButton
                           id={application.id}
                           company={application.company}
                           size="xs"
                         />
-                      )}
-                      <DeleteApplicationButton
-                        id={application.id}
-                        company={application.company}
-                        size="xs"
-                      />
-                    </div>
-                    <div className="mt-2">
-                      <BoardStatusButtons
-                        id={application.id}
-                        status={application.status}
-                      />
-                    </div>
-                  </article>
-                ))
+                      </div>
+                      <div className="mt-2">
+                        <BoardStatusButtons
+                          id={application.id}
+                          status={application.status}
+                        />
+                      </div>
+                    </article>
+                  );
+                })
               )}
             </div>
           </section>

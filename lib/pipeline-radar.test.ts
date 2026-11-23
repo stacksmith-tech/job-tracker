@@ -1,0 +1,177 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  markFollowedUp,
+  snoozeFollowUp,
+  updateFollowUpDate,
+} from "@/app/actions/radar";
+import { prisma } from "@/lib/db";
+import {
+  addDays,
+  buildFollowUpDraft,
+  computePipelineMetrics,
+  evaluateApplicationRadar,
+  type RadarApplicationInput,
+} from "@/lib/pipeline-radar";
+import { mockUserId } from "../vitest.setup";
+
+const USER_A = "user_A";
+const USER_B = "user_B";
+const NOW = new Date("2026-11-22T12:00:00.000Z");
+
+function makeApp(
+  overrides: Partial<RadarApplicationInput> = {}
+): RadarApplicationInput {
+  return {
+    id: "app_1",
+    company: "Northwind",
+    role: "Software Engineer",
+    url: "https://northwind.example/jobs/1",
+    status: "APPLIED",
+    appliedAt: addDays(NOW, -2),
+    followUpAt: null,
+    lastFollowedUpAt: null,
+    archivedAt: null,
+    createdAt: addDays(NOW, -2),
+    updatedAt: addDays(NOW, -2),
+    ...overrides,
+  };
+}
+
+describe("pipeline radar evaluation", () => {
+  it("flags overdue explicit follow-up dates", () => {
+    const result = evaluateApplicationRadar(
+      makeApp({ followUpAt: addDays(NOW, -2) }),
+      NOW
+    );
+    expect(result.urgency).toBe("overdue");
+    expect(result.reason).toContain("overdue by 2d");
+  });
+
+  it("flags follow-ups due within 48 hours as due_soon", () => {
+    const result = evaluateApplicationRadar(
+      makeApp({ followUpAt: addDays(NOW, 1) }),
+      NOW
+    );
+    expect(result.urgency).toBe("due_soon");
+    expect(result.reason).toBe("Follow-up due tomorrow");
+  });
+
+  it("detects stale Applied roles after 7 days and ghosted roles after 14 days", () => {
+    const stale = evaluateApplicationRadar(
+      makeApp({ appliedAt: addDays(NOW, -8), followUpAt: null }),
+      NOW
+    );
+    expect(stale.urgency).toBe("overdue");
+    expect(stale.isGhosted).toBe(false);
+
+    const ghosted = evaluateApplicationRadar(
+      makeApp({ appliedAt: addDays(NOW, -16), followUpAt: null }),
+      NOW
+    );
+    expect(ghosted.urgency).toBe("overdue");
+    expect(ghosted.isGhosted).toBe(true);
+  });
+
+  it("ignores rejected and archived applications", () => {
+    expect(
+      evaluateApplicationRadar(makeApp({ status: "REJECTED" }), NOW).urgency
+    ).toBe("none");
+    expect(
+      evaluateApplicationRadar(makeApp({ archivedAt: addDays(NOW, -1) }), NOW)
+        .urgency
+    ).toBe("none");
+  });
+
+  it("computes funnel metrics and response rate", () => {
+    const apps = [
+      makeApp({ id: "1", status: "WISHLIST", appliedAt: null }),
+      makeApp({ id: "2", status: "APPLIED", appliedAt: addDays(NOW, -15) }),
+      makeApp({ id: "3", status: "INTERVIEW", appliedAt: addDays(NOW, -6) }),
+      makeApp({ id: "4", status: "OFFER", appliedAt: addDays(NOW, -10) }),
+      makeApp({ id: "5", status: "REJECTED", appliedAt: addDays(NOW, -20) }),
+    ];
+
+    const metrics = computePipelineMetrics(apps, NOW);
+    expect(metrics.activeTotal).toBe(5);
+    expect(metrics.submittedCount).toBe(4);
+    expect(metrics.respondedCount).toBe(2);
+    expect(metrics.responseRatePct).toBe(50);
+    expect(metrics.ghostedCount).toBe(1);
+    expect(metrics.offerCount).toBe(1);
+  });
+
+  it("generates personalized follow-up email drafts", () => {
+    const draft = buildFollowUpDraft(
+      {
+        company: "Acme Corp",
+        role: "Backend Engineer",
+        status: "INTERVIEW",
+        appliedAt: addDays(NOW, -5),
+      },
+      {
+        fullName: "Ada Lovelace",
+        linkedinUrl: "https://linkedin.com/in/ada",
+      }
+    );
+
+    expect(draft.subject).toContain("Backend Engineer");
+    expect(draft.subject).toContain("Acme Corp");
+    expect(draft.body).toContain("Ada Lovelace");
+    expect(draft.body).toContain("https://linkedin.com/in/ada");
+  });
+});
+
+describe("radar server actions and user isolation", () => {
+  beforeEach(() => {
+    mockUserId.mockImplementation(async () => USER_A);
+  });
+
+  it("markFollowedUp logs a timeline note and schedules the next check-in", async () => {
+    const app = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "FollowCo",
+        role: "Engineer",
+        status: "APPLIED",
+        appliedAt: addDays(NOW, -10),
+        followUpAt: addDays(NOW, -3),
+      },
+    });
+
+    await markFollowedUp(app.id);
+
+    const updated = await prisma.application.findUnique({ where: { id: app.id } });
+    expect(updated?.lastFollowedUpAt).toBeInstanceOf(Date);
+    expect(updated?.followUpAt?.getTime()).toBeGreaterThan(Date.now());
+
+    const notes = await prisma.applicationNote.findMany({
+      where: { applicationId: app.id },
+    });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.body).toMatch(/Followed up/i);
+  });
+
+  it("snoozeFollowUp and updateFollowUpDate respect user ownership", async () => {
+    const theirs = await prisma.application.create({
+      data: {
+        userId: USER_B,
+        company: "SecretCo",
+        role: "Engineer",
+        status: "APPLIED",
+      },
+    });
+
+    await expect(markFollowedUp(theirs.id)).rejects.toThrow(
+      "Application not found."
+    );
+    await expect(snoozeFollowUp(theirs.id, 7)).rejects.toThrow(
+      "Application not found."
+    );
+
+    const form = new FormData();
+    form.set("followUpAt", "2026-12-01");
+    await expect(updateFollowUpDate(theirs.id, form)).rejects.toThrow(
+      "Application not found."
+    );
+  });
+});

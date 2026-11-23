@@ -1,6 +1,10 @@
 import type { ApplicationStatus } from "@prisma/client";
 import { resolveAppliedAt } from "@/lib/application-status";
 import { prisma } from "@/lib/db";
+import {
+  defaultFollowUpDate,
+  resolveFollowUpOnStatusChange,
+} from "@/lib/pipeline-radar";
 
 export type ApplicationWriteData = {
   company: string;
@@ -16,8 +20,10 @@ export async function createApplicationRecord(
   userId: string,
   data: ApplicationWriteData
 ) {
+  const appliedAt = resolveAppliedAt(data.status, data.appliedAt);
+  const followUpAt = defaultFollowUpDate(data.status, appliedAt ?? new Date());
   return prisma.application.create({
-    data: { ...data, userId },
+    data: { ...data, appliedAt, followUpAt, userId },
   });
 }
 
@@ -63,7 +69,7 @@ export async function updateApplicationStatusRecord(
 ) {
   const existing = await prisma.application.findFirst({
     where: { id, userId },
-    select: { id: true, appliedAt: true },
+    select: { id: true, appliedAt: true, followUpAt: true },
   });
   if (!existing) {
     return { count: 0 };
@@ -74,6 +80,7 @@ export async function updateApplicationStatusRecord(
     data: {
       status,
       appliedAt: resolveAppliedAt(status, null, existing.appliedAt),
+      followUpAt: resolveFollowUpOnStatusChange(status, existing.followUpAt),
     },
   });
   return { count: 1 };

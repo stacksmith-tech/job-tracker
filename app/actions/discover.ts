@@ -1,0 +1,77 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createApplicationRecord } from "@/lib/applications-store";
+import { requireUserId } from "@/lib/current-user";
+import { prisma } from "@/lib/db";
+import {
+  normalizeCompanyRoleKey,
+  normalizeUrlKey,
+} from "@/lib/job-matcher";
+
+export type SaveDiscoveredJobInput = {
+  company: string;
+  role: string;
+  url: string;
+  status: "WISHLIST" | "APPLIED";
+  note?: string;
+};
+
+export type SaveDiscoveredJobResult =
+  | { ok: true; id: string; alreadyExists: boolean }
+  | { ok: false; error: string };
+
+export async function saveDiscoveredJob(
+  input: SaveDiscoveredJobInput
+): Promise<SaveDiscoveredJobResult> {
+  const userId = await requireUserId();
+
+  const company = input.company.trim().slice(0, 200);
+  const role = input.role.trim().slice(0, 200);
+  const url = input.url.trim().slice(0, 2000);
+
+  if (!company || !role) {
+    return { ok: false, error: "Company and role are required." };
+  }
+
+  const status = input.status === "APPLIED" ? "APPLIED" : "WISHLIST";
+  const incomingUrlKey = normalizeUrlKey(url);
+  const incomingPairKey = normalizeCompanyRoleKey(company, role);
+
+  try {
+    const existing = await prisma.application.findMany({
+      where: { userId, archivedAt: null },
+      select: { id: true, company: true, role: true, url: true },
+    });
+
+    const match = existing.find((row) => {
+      if (incomingUrlKey && normalizeUrlKey(row.url) === incomingUrlKey) {
+        return true;
+      }
+      return normalizeCompanyRoleKey(row.company, row.role) === incomingPairKey;
+    });
+
+    if (match) {
+      return { ok: true, id: match.id, alreadyExists: true };
+    }
+
+    const created = await createApplicationRecord(userId, {
+      company,
+      role,
+      url: url || null,
+      notes: input.note?.trim() || null,
+      status,
+      appliedAt: status === "APPLIED" ? new Date() : null,
+    });
+
+    revalidatePath("/applications");
+    revalidatePath("/applications/board");
+    revalidatePath("/applications/radar");
+    revalidatePath("/applications/discover");
+
+    return { ok: true, id: created.id, alreadyExists: false };
+  } catch (error) {
+    console.error("Failed to save discovered job", error);
+    return { ok: false, error: "Could not save application." };
+  }
+}

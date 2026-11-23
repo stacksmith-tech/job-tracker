@@ -119,6 +119,7 @@ async function attachedResumeId(userId: string, formData: FormData) {
 function revalidateApplication(id?: string) {
   revalidatePath("/applications");
   revalidatePath("/applications/board");
+  revalidatePath("/applications/radar");
   if (id) {
     revalidatePath(`/applications/${id}`);
   }

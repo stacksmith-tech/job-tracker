@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { auth } from "@clerk/nextjs/server";
+import { requireUserId } from "@/lib/current-user";
 
 export default async function ApplicationsLayout({
   children,
 }: {
   children: ReactNode;
 }) {
-  await auth.protect();
+  await requireUserId();
   return children;
 }

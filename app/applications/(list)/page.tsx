@@ -37,6 +37,7 @@ import {
 } from "@/lib/application-query";
 import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
+import { evaluateApplicationRadar } from "@/lib/pipeline-radar";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,13 @@ export default async function ApplicationsPage({
   }
   const [applications, activeCount, archivedCount] = loaded.data;
   const totalCount = archived ? archivedCount : activeCount;
+  const now = new Date();
+  const overdueInView = archived
+    ? 0
+    : applications.filter((app) => {
+        const { urgency } = evaluateApplicationRadar(app, now);
+        return urgency === "overdue" || urgency === "due_soon";
+      }).length;
 
   const description = describeResults({
     shown: applications.length,
@@ -88,6 +96,24 @@ export default async function ApplicationsPage({
         </div>
         <ImportCsvForm />
       </div>
+
+      {!archived && overdueInView > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm">
+          <p className="font-medium text-amber-950 dark:text-amber-200">
+            {overdueInView}{" "}
+            {overdueInView === 1
+              ? "application needs a follow-up"
+              : "applications need a follow-up"}
+            . Ready-to-send email drafts are waiting in Radar.
+          </p>
+          <Link
+            href="/applications/radar"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            Open Follow-Up Radar
+          </Link>
+        </div>
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -189,7 +215,26 @@ export default async function ApplicationsPage({
                         </Badge>
                         {archived ? (
                           <Badge variant="outline">Archived</Badge>
-                        ) : null}
+                        ) : (() => {
+                            const radar = evaluateApplicationRadar(application, now);
+                            if (radar.urgency === "overdue") {
+                              return (
+                                <Link href="/applications/radar">
+                                  <Badge
+                                    variant="outline"
+                                    className={
+                                      radar.isGhosted
+                                        ? "border-red-500/30 bg-red-500/10 text-red-700"
+                                        : "border-amber-500/35 bg-amber-500/15 text-amber-800"
+                                    }
+                                  >
+                                    {radar.isGhosted ? "Ghosted?" : "Follow up"}
+                                  </Badge>
+                                </Link>
+                              );
+                            }
+                            return null;
+                          })()}
                       </div>
                     </TableCell>
                     <TableCell>

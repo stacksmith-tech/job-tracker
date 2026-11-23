@@ -11,6 +11,8 @@ function createPrismaClient() {
 function isCurrentClient(client: PrismaClient | undefined): client is PrismaClient {
   return Boolean(
     client &&
+      "user" in client &&
+      "session" in client &&
       "resume" in client &&
       "profile" in client &&
       "applicationNote" in client &&
