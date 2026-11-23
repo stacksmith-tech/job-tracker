@@ -13,6 +13,7 @@ function isCurrentClient(client: PrismaClient | undefined): client is PrismaClie
     client &&
       "user" in client &&
       "session" in client &&
+      "passwordResetToken" in client &&
       "watchedCompany" in client &&
       "apiToken" in client &&
       "resume" in client &&

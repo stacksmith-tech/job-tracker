@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  checkPasswordRules,
   sanitizeNextPath,
+  validateNewPassword,
+  validateResetPasswordInput,
   validateSignInInput,
   validateSignUpInput,
 } from "@/lib/auth-validation";
 import { prisma } from "@/lib/db";
 import { hashPassword, verifyPassword } from "@/lib/password";
+import {
+  consumePasswordResetToken,
+  createPasswordResetToken,
+  verifyPasswordResetToken,
+} from "@/lib/password-reset";
 import {
   createSessionRecord,
   deleteSessionByToken,
@@ -24,25 +32,27 @@ function makeForm(fields: Record<string, string>) {
 
 describe("password hashing", () => {
   it("hashes passwords with unique salts and verifies correctly", async () => {
-    const hash1 = await hashPassword("correct-horse-battery");
-    const hash2 = await hashPassword("correct-horse-battery");
+    const hash1 = await hashPassword("CorrectHorse1!");
+    const hash2 = await hashPassword("CorrectHorse1!");
 
     expect(hash1).toMatch(/^scrypt\$[a-f0-9]{32}\$[a-f0-9]{128}$/);
     expect(hash1).not.toBe(hash2);
-    expect(await verifyPassword("correct-horse-battery", hash1)).toBe(true);
-    expect(await verifyPassword("correct-horse-battery", hash2)).toBe(true);
-    expect(await verifyPassword("wrong-password", hash1)).toBe(false);
-    expect(await verifyPassword("correct-horse-battery", null)).toBe(false);
-    expect(await verifyPassword("correct-horse-battery", "bad-format")).toBe(false);
+    expect(await verifyPassword("CorrectHorse1!", hash1)).toBe(true);
+    expect(await verifyPassword("CorrectHorse1!", hash2)).toBe(true);
+    expect(await verifyPassword("WrongPassword1!", hash1)).toBe(false);
+    expect(await verifyPassword("CorrectHorse1!", null)).toBe(false);
+    expect(await verifyPassword("CorrectHorse1!", "bad-format")).toBe(false);
   });
 });
 
-describe("auth validation", () => {
+describe("auth validation & password strength", () => {
   it("blocks open redirects and auth-page loops in next parameter", () => {
     expect(sanitizeNextPath(null)).toBe("/applications");
     expect(sanitizeNextPath("")).toBe("/applications");
     expect(sanitizeNextPath("/")).toBe("/applications");
     expect(sanitizeNextPath("/sign-in")).toBe("/applications");
+    expect(sanitizeNextPath("/forgot-password")).toBe("/applications");
+    expect(sanitizeNextPath("/reset-password?token=abc")).toBe("/applications");
     expect(sanitizeNextPath("/sign-up?next=/applications")).toBe("/applications");
     expect(sanitizeNextPath("//evil.example")).toBe("/applications");
     expect(sanitizeNextPath("https://evil.example/phish")).toBe("/applications");
@@ -51,12 +61,23 @@ describe("auth validation", () => {
     );
   });
 
+  it("enforces length, uppercase, number, and special character on new passwords", () => {
+    expect(validateNewPassword("short1!A")).toBeUndefined();
+    expect(validateNewPassword("Abc1!")).toMatch(/at least 8/i);
+    expect(validateNewPassword("lowercase1!")).toMatch(/uppercase/i);
+    expect(validateNewPassword("NoNumber!!")).toMatch(/number/i);
+    expect(validateNewPassword("NoSpecial12")).toMatch(/special character/i);
+
+    const checks = checkPasswordRules("StrongPass1!");
+    expect(checks.every((c) => c.met)).toBe(true);
+  });
+
   it("validates sign-up fields and normalizes email", () => {
     const bad = validateSignUpInput(
       makeForm({
         name: "Ada",
         email: "not-an-email",
-        password: "short",
+        password: "weakpassword",
         confirmPassword: "other",
       })
     );
@@ -71,8 +92,8 @@ describe("auth validation", () => {
       makeForm({
         name: "  Ada Lovelace  ",
         email: "  ADA@Example.COM ",
-        password: "strongpassword123",
-        confirmPassword: "strongpassword123",
+        password: "StrongPassword123!",
+        confirmPassword: "StrongPassword123!",
         next: "/settings/profile",
       })
     );
@@ -81,13 +102,13 @@ describe("auth validation", () => {
       expect(good.data).toEqual({
         name: "Ada Lovelace",
         email: "ada@example.com",
-        password: "strongpassword123",
+        password: "StrongPassword123!",
         next: "/settings/profile",
       });
     }
   });
 
-  it("validates sign-in fields", () => {
+  it("validates sign-in and reset-password fields", () => {
     const missing = validateSignInInput(makeForm({ email: "", password: "" }));
     expect(missing.ok).toBe(false);
 
@@ -98,6 +119,24 @@ describe("auth validation", () => {
     if (valid.ok) {
       expect(valid.data.email).toBe("user@example.com");
     }
+
+    const weakReset = validateResetPasswordInput(
+      makeForm({
+        token: "tok",
+        password: "nouppercase1!",
+        confirmPassword: "nouppercase1!",
+      })
+    );
+    expect(weakReset.ok).toBe(false);
+
+    const strongReset = validateResetPasswordInput(
+      makeForm({
+        token: "tok",
+        password: "NewPassword1!",
+        confirmPassword: "NewPassword1!",
+      })
+    );
+    expect(strongReset.ok).toBe(true);
   });
 });
 
@@ -107,7 +146,7 @@ describe("database session lifecycle", () => {
       data: {
         email: "session-test@example.com",
         name: "Session Tester",
-        passwordHash: await hashPassword("supersecret123"),
+        passwordHash: await hashPassword("SuperSecret1!"),
       },
     });
 
@@ -132,7 +171,7 @@ describe("database session lifecycle", () => {
     const user = await prisma.user.create({
       data: {
         email: "expired@example.com",
-        passwordHash: await hashPassword("supersecret123"),
+        passwordHash: await hashPassword("SuperSecret1!"),
       },
     });
 
@@ -143,5 +182,37 @@ describe("database session lifecycle", () => {
     });
 
     expect(await lookupSessionByToken(token)).toBeNull();
+  });
+});
+
+describe("password reset token lifecycle", () => {
+  it("resets password, revokes existing sessions, and rejects token replay", async () => {
+    const user = await prisma.user.create({
+      data: {
+        email: "reset-me@example.com",
+        passwordHash: await hashPassword("OldPassword1!"),
+      },
+    });
+    const { token: sessionToken } = await createSessionRecord(user.id);
+    expect(await lookupSessionByToken(sessionToken)).not.toBeNull();
+
+    const { token: resetToken } = await createPasswordResetToken(user.id);
+    expect(await verifyPasswordResetToken(resetToken)).not.toBeNull();
+
+    const result = await consumePasswordResetToken(resetToken, "NewStrongPass2@");
+    expect(result.ok).toBe(true);
+
+    // Password updated
+    const updated = await prisma.user.findUnique({ where: { id: user.id } });
+    expect(await verifyPassword("NewStrongPass2@", updated?.passwordHash)).toBe(true);
+    expect(await verifyPassword("OldPassword1!", updated?.passwordHash)).toBe(false);
+
+    // Old session revoked
+    expect(await lookupSessionByToken(sessionToken)).toBeNull();
+
+    // Replay rejected
+    expect(await verifyPasswordResetToken(resetToken)).toBeNull();
+    const replay = await consumePasswordResetToken(resetToken, "AnotherPass3#");
+    expect(replay.ok).toBe(false);
   });
 });

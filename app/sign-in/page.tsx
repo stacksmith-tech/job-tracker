@@ -14,9 +14,9 @@ export const metadata: Metadata = {
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; reset?: string }>;
 }) {
-  const { next: rawNext } = await searchParams;
+  const { next: rawNext, reset } = await searchParams;
   const next = sanitizeNextPath(rawNext);
   const user = await getCurrentUser();
   if (user) {
@@ -36,7 +36,14 @@ export default async function SignInPage({
       footerLinkLabel="Create an account"
       footerLinkHref={signUpHref}
     >
-      <SignInForm next={next} />
+      <SignInForm
+        next={next}
+        notice={
+          reset === "1"
+            ? "Your password has been updated. Sign in with your new password."
+            : undefined
+        }
+      />
     </AuthShell>
   );
 }
