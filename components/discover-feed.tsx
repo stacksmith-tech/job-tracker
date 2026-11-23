@@ -9,11 +9,18 @@ import {
   Check,
   ExternalLink,
   MapPin,
+  Plus,
   Search,
   Send,
   Sparkles,
+  Star,
+  X,
 } from "lucide-react";
 import { saveDiscoveredJob } from "@/app/actions/discover";
+import {
+  addWatchedCompany,
+  removeWatchedCompany,
+} from "@/app/actions/watchlist";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -213,8 +220,16 @@ function JobResultCard({
   );
 }
 
+export type WatchedCompanyItem = {
+  id: string;
+  slug: string;
+  label: string;
+  ats: string | null;
+};
+
 export function DiscoverFeed({
   jobs,
+  watchedCompanies,
   initialQuery,
   initialSource,
   initialBoard,
@@ -223,6 +238,7 @@ export function DiscoverFeed({
   hasProfileCriteria,
 }: {
   jobs: ScoredJob[];
+  watchedCompanies: WatchedCompanyItem[];
   initialQuery: string;
   initialSource: FeedSourceFilter;
   initialBoard: string;
@@ -234,9 +250,35 @@ export function DiscoverFeed({
   const [query, setQuery] = useState(initialQuery);
   const [source, setSource] = useState<FeedSourceFilter>(initialSource);
   const [board, setBoard] = useState(initialBoard);
+  const [watchInput, setWatchInput] = useState("");
+  const [watchError, setWatchError] = useState<string | null>(null);
   const [remoteOnly, setRemoteOnly] = useState(initialRemoteOnly);
   const [sort, setSort] = useState<"match" | "newest">(initialSort);
   const [isNavigating, startTransition] = useTransition();
+  const [isWatchPending, startWatchTransition] = useTransition();
+
+  const watchedSlugs = new Set(watchedCompanies.map((c) => c.slug));
+
+  function handleAddWatch(slugToWatch: string) {
+    setWatchError(null);
+    startWatchTransition(async () => {
+      const result = await addWatchedCompany(slugToWatch);
+      if (!result.ok) {
+        setWatchError(result.error);
+        return;
+      }
+      setWatchInput("");
+      router.refresh();
+    });
+  }
+
+  function handleRemoveWatch(id: string) {
+    setWatchError(null);
+    startWatchTransition(async () => {
+      await removeWatchedCompany(id);
+      router.refresh();
+    });
+  }
 
   function navigateWith(overrides?: {
     q?: string;
@@ -290,6 +332,7 @@ export function DiscoverFeed({
             {(
               [
                 ["all", "All feeds"],
+                ["watchlist", `Watchlist (${watchedCompanies.length})`],
                 ["remotive", "Remotive"],
                 ["arbeitnow", "Arbeitnow"],
                 ["board", "Company board"],
@@ -320,6 +363,78 @@ export function DiscoverFeed({
           </Button>
         </div>
 
+        {source === "watchlist" ? (
+          <div className="flex flex-col gap-2.5 rounded-lg border bg-muted/30 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={watchInput}
+                onChange={(event) => setWatchInput(event.target.value)}
+                placeholder="Add company slug to watch (e.g. stripe, figma, linear)…"
+                className="max-w-sm bg-background"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={isWatchPending || !watchInput.trim()}
+                onClick={() => handleAddWatch(watchInput)}
+              >
+                <Plus className="size-3.5" />
+                {isWatchPending ? "Checking board…" : "Watch company"}
+              </Button>
+            </div>
+
+            {watchError ? (
+              <p role="alert" className="text-xs text-destructive">
+                {watchError}
+              </p>
+            ) : null}
+
+            {watchedCompanies.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {watchedCompanies.map((company) => (
+                  <span
+                    key={company.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border bg-background py-1 pr-1.5 pl-2.5 text-xs font-medium"
+                  >
+                    <Star className="size-3 text-amber-500" />
+                    <span>{company.label}</span>
+                    {company.ats ? (
+                      <span className="text-[10px] uppercase text-muted-foreground">
+                        {company.ats}
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${company.label}`}
+                      disabled={isWatchPending}
+                      onClick={() => handleRemoveWatch(company.id)}
+                      className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <span>No watched companies yet. Quick-add:</span>
+                {POPULAR_BOARDS.map((slug) => (
+                  <button
+                    key={slug}
+                    type="button"
+                    disabled={isWatchPending}
+                    onClick={() => handleAddWatch(slug)}
+                    className="rounded-md border bg-background px-2 py-0.5 font-medium text-foreground hover:bg-muted"
+                  >
+                    + {slug}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+
         {source === "board" ? (
           <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -338,7 +453,29 @@ export function DiscoverFeed({
               >
                 Load board
               </Button>
+              {board.trim() ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    isWatchPending ||
+                    watchedSlugs.has(board.trim().toLowerCase())
+                  }
+                  onClick={() => handleAddWatch(board)}
+                >
+                  <Star className="size-3.5" />
+                  {watchedSlugs.has(board.trim().toLowerCase())
+                    ? "Watching"
+                    : "Watch board"}
+                </Button>
+              ) : null}
             </div>
+            {watchError ? (
+              <p role="alert" className="text-xs text-destructive">
+                {watchError}
+              </p>
+            ) : null}
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               <span>Try:</span>
               {POPULAR_BOARDS.map((slug) => (

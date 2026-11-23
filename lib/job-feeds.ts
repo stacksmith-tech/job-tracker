@@ -5,7 +5,12 @@ import {
   type JobSource,
 } from "@/lib/job-matcher";
 
-export type FeedSourceFilter = "all" | "remotive" | "arbeitnow" | "board";
+export type FeedSourceFilter =
+  | "all"
+  | "watchlist"
+  | "remotive"
+  | "arbeitnow"
+  | "board";
 
 export type FeedFetchResult = {
   jobs: DiscoveredJob[];
@@ -149,7 +154,7 @@ type AshbyResponse = {
   }>;
 };
 
-function sanitizeSlug(raw: string): string {
+export function sanitizeBoardSlug(raw: string): string {
   return raw
     .trim()
     .toLowerCase()
@@ -157,7 +162,7 @@ function sanitizeSlug(raw: string): string {
     .replace(/[^a-z0-9_-]/g, "");
 }
 
-function titleCaseCompany(slug: string): string {
+export function titleCaseCompany(slug: string): string {
   return slug
     .split(/[-_]+/)
     .filter(Boolean)
@@ -250,21 +255,35 @@ async function fetchAshbyBoard(slug: string): Promise<DiscoveredJob[]> {
   });
 }
 
-async function fetchCompanyBoard(rawSlug: string): Promise<FeedFetchResult> {
-  const slug = sanitizeSlug(rawSlug);
+export async function fetchCompanyBoard(
+  rawSlug: string,
+  preferredAts?: string | null
+): Promise<FeedFetchResult> {
+  const slug = sanitizeBoardSlug(rawSlug);
   if (!slug) {
     return {
       jobs: [],
       sourcesLoaded: [],
-      warnings: ["Enter a company board slug (for example: stripe, figma, discord, linear)."],
+      warnings: [
+        "Enter a company board slug (for example: stripe, figma, discord, linear).",
+      ],
     };
   }
 
-  const attempts = await Promise.allSettled([
-    fetchGreenhouseBoard(slug),
-    fetchLeverBoard(slug),
-    fetchAshbyBoard(slug),
-  ]);
+  const probes =
+    preferredAts === "greenhouse"
+      ? [fetchGreenhouseBoard(slug)]
+      : preferredAts === "lever"
+        ? [fetchLeverBoard(slug)]
+        : preferredAts === "ashby"
+          ? [fetchAshbyBoard(slug)]
+          : [
+              fetchGreenhouseBoard(slug),
+              fetchLeverBoard(slug),
+              fetchAshbyBoard(slug),
+            ];
+
+  const attempts = await Promise.allSettled(probes);
 
   const jobs: DiscoveredJob[] = [];
   const sourcesLoaded: JobSource[] = [];
@@ -296,29 +315,65 @@ export async function fetchJobFeeds(options: {
   source: FeedSourceFilter;
   query?: string;
   boardSlug?: string;
+  watchedCompanies?: Array<{ slug: string; ats: string | null }>;
   remoteOnly?: boolean;
 }): Promise<FeedFetchResult> {
   let result: FeedFetchResult;
+  const watched = (options.watchedCompanies ?? []).slice(0, 10);
 
   if (options.source === "board") {
     result = await fetchCompanyBoard(options.boardSlug ?? "");
+  } else if (options.source === "watchlist") {
+    if (watched.length === 0) {
+      result = { jobs: [], sourcesLoaded: [], warnings: [] };
+    } else {
+      const settled = await Promise.all(
+        watched.map((item) => fetchCompanyBoard(item.slug, item.ats))
+      );
+      const jobs: DiscoveredJob[] = [];
+      const sourcesLoaded: JobSource[] = [];
+      const warnings: string[] = [];
+      for (const boardRes of settled) {
+        jobs.push(...boardRes.jobs);
+        for (const src of boardRes.sourcesLoaded) {
+          if (!sourcesLoaded.includes(src)) sourcesLoaded.push(src);
+        }
+        if (boardRes.jobs.length === 0 && boardRes.warnings.length > 0) {
+          warnings.push(boardRes.warnings[0]!);
+        }
+      }
+      result = { jobs, sourcesLoaded, warnings };
+    }
   } else {
     const tasks: Array<{
-      source: JobSource;
+      label: string;
+      source?: JobSource;
       promise: Promise<DiscoveredJob[]>;
     }> = [];
 
     if (options.source === "all" || options.source === "remotive") {
       tasks.push({
+        label: "remotive",
         source: "remotive",
         promise: fetchRemotiveJobs(options.query),
       });
     }
     if (options.source === "all" || options.source === "arbeitnow") {
       tasks.push({
+        label: "arbeitnow",
         source: "arbeitnow",
         promise: fetchArbeitnowJobs(),
       });
+    }
+    if (options.source === "all" && watched.length > 0) {
+      for (const company of watched) {
+        tasks.push({
+          label: company.slug,
+          promise: fetchCompanyBoard(company.slug, company.ats).then(
+            (res) => res.jobs
+          ),
+        });
+      }
     }
 
     const settled = await Promise.allSettled(tasks.map((t) => t.promise));
@@ -327,12 +382,13 @@ export async function fetchJobFeeds(options: {
     const warnings: string[] = [];
 
     settled.forEach((outcome, index) => {
-      const src = tasks[index]?.source;
+      const task = tasks[index];
       if (outcome.status === "fulfilled") {
         jobs.push(...outcome.value);
-        if (src) sourcesLoaded.push(src);
-      } else if (src) {
-        warnings.push(`Could not load ${src} feed right now.`);
+        const src = task?.source ?? outcome.value[0]?.source;
+        if (src && !sourcesLoaded.includes(src)) sourcesLoaded.push(src);
+      } else if (task?.source) {
+        warnings.push(`Could not load ${task.source} feed right now.`);
       }
     });
 

@@ -1,15 +1,22 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import type { ApplicationStatus } from "@prisma/client";
+import { Sparkles, Wand2 } from "lucide-react";
 import type { ApplicationFormState } from "@/app/actions/applications";
+import {
+  importJobFromUrl,
+  type ImportJobUrlResult,
+} from "@/app/actions/import-url";
 import {
   APPLICATION_STATUSES,
   statusLabel,
   toDateInputValue,
 } from "@/lib/application-status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -46,6 +53,7 @@ export function ApplicationForm({
   submitLabel,
   footer,
   currentResume,
+  enableUrlImport = false,
 }: {
   action: (
     state: ApplicationFormState,
@@ -55,11 +63,35 @@ export function ApplicationForm({
   submitLabel: string;
   footer?: ReactNode;
   currentResume?: { id: string; fileName: string } | null;
+  enableUrlImport?: boolean;
 }) {
   const [state, formAction] = useActionState(action, {});
   const router = useRouter();
   const status = values?.status ?? "WISHLIST";
   const fieldErrors = state.fieldErrors ?? {};
+
+  const [company, setCompany] = useState(values?.company ?? "");
+  const [role, setRole] = useState(values?.role ?? "");
+  const [url, setUrl] = useState(values?.url ?? "");
+  const [importUrl, setImportUrl] = useState("");
+  const [importFeedback, setImportFeedback] = useState<ImportJobUrlResult | null>(
+    null
+  );
+  const [isImporting, startImportTransition] = useTransition();
+
+  function handleUrlImport() {
+    if (!importUrl.trim()) return;
+    setImportFeedback(null);
+    startImportTransition(async () => {
+      const result = await importJobFromUrl(importUrl);
+      setImportFeedback(result);
+      if (result.ok) {
+        setCompany(result.company);
+        setRole(result.role);
+        setUrl(result.url);
+      }
+    });
+  }
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -77,7 +109,62 @@ export function ApplicationForm({
   }, [router]);
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
+      {enableUrlImport ? (
+        <div className="flex flex-col gap-2.5 rounded-lg border bg-muted/30 p-3.5">
+          <div className="flex items-center gap-1.5 text-xs font-medium">
+            <Wand2 className="size-3.5" />
+            <span>Auto-fill from job URL</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              type="url"
+              value={importUrl}
+              onChange={(event) => setImportUrl(event.target.value)}
+              placeholder="Paste Greenhouse, Lever, Ashby, or any public job link…"
+              className="flex-1 bg-background"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={isImporting || !importUrl.trim()}
+              onClick={handleUrlImport}
+            >
+              {isImporting ? "Fetching…" : "Auto-fill"}
+            </Button>
+          </div>
+          {importFeedback && !importFeedback.ok ? (
+            <p role="alert" className="text-xs text-destructive">
+              {importFeedback.error}
+            </p>
+          ) : null}
+          {importFeedback && importFeedback.ok ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                Imported from {importFeedback.source}
+                {importFeedback.location ? ` · ${importFeedback.location}` : ""}
+              </span>
+              {importFeedback.matchScore !== null ? (
+                <Badge
+                  variant="outline"
+                  className="border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                >
+                  <Sparkles className="mr-1 size-3" />
+                  {importFeedback.matchScore}% profile match
+                </Badge>
+              ) : null}
+              {importFeedback.matchedSkills.slice(0, 6).map((skill) => (
+                <Badge key={skill} variant="secondary">
+                  {skill}
+                </Badge>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <form action={formAction} className="flex flex-col gap-4">
       {state.error && !state.fieldErrors ? (
         <p
           role="alert"
@@ -94,7 +181,8 @@ export function ApplicationForm({
           name="company"
           autoComplete="organization"
           placeholder="Acme"
-          defaultValue={values?.company ?? ""}
+          value={company}
+          onChange={(event) => setCompany(event.target.value)}
           aria-invalid={Boolean(fieldErrors.company)}
           aria-describedby={fieldErrors.company ? "company-error" : undefined}
         />
@@ -107,7 +195,8 @@ export function ApplicationForm({
           id="role"
           name="role"
           placeholder="Software Engineer"
-          defaultValue={values?.role ?? ""}
+          value={role}
+          onChange={(event) => setRole(event.target.value)}
           aria-invalid={Boolean(fieldErrors.role)}
           aria-describedby={fieldErrors.role ? "role-error" : undefined}
         />
@@ -121,7 +210,8 @@ export function ApplicationForm({
           name="url"
           type="url"
           placeholder="https://example.com/jobs/123"
-          defaultValue={values?.url ?? ""}
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
         />
       </div>
 
@@ -184,5 +274,6 @@ export function ApplicationForm({
         <SubmitButton pendingLabel="Saving…">{submitLabel}</SubmitButton>
       </div>
     </form>
+    </div>
   );
 }

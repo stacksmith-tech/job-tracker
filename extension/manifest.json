@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Job Tracker — Save & Autofill",
+  "version": "1.0.0",
+  "description": "1-click save job postings and autofill application forms from your Job Tracker profile.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["https://*/*", "http://localhost/*"],
+  "action": {
+    "default_title": "Job Tracker",
+    "default_popup": "popup.html"
+  }
+}

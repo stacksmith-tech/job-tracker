@@ -41,16 +41,16 @@ enum ApplicationStatus {
 }
 
 model Resume {
-  id          String   @id @default(cuid())
-  userId      String   @unique
-  fileName    String
-  storedName  String
-  pathname    String?
-  blobUrl     String?
-  mimeType    String
-  sizeBytes   Int
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  fileName   String
+  storedName String
+  pathname   String?
+  blobUrl    String?
+  mimeType   String
+  sizeBytes  Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   applications Application[]
 
@@ -58,22 +58,22 @@ model Resume {
 }
 
 model Application {
-  id         String            @id @default(cuid())
-  userId     String
-  company    String
-  role       String
-  url        String?
-  status     ApplicationStatus @default(WISHLIST)
-  notes         String?
+  id               String            @id @default(cuid())
+  userId           String
+  company          String
+  role             String
+  url              String?
+  status           ApplicationStatus @default(WISHLIST)
+  notes            String?
   appliedAt        DateTime?
   followUpAt       DateTime?
   lastFollowedUpAt DateTime?
   archivedAt       DateTime?
-  resumeId      String?
-  resume        Resume?            @relation(fields: [resumeId], references: [id], onDelete: SetNull)
-  timelineNotes ApplicationNote[]
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
+  resumeId         String?
+  resume           Resume?           @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  timelineNotes    ApplicationNote[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 
   @@index([userId])
   @@index([userId, archivedAt])
@@ -107,6 +107,30 @@ model Profile {
   skills      String[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model WatchedCompany {
+  id        String   @id @default(cuid())
+  userId    String
+  slug      String
+  label     String
+  ats       String?
+  createdAt DateTime @default(now())
+
+  @@unique([userId, slug])
+  @@index([userId])
+}
+
+model ApiToken {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  tokenHash  String    @unique
+  prefix     String
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
 
   @@index([userId])
 }

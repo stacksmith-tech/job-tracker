@@ -58,6 +58,7 @@ export default async function NewApplicationPage() {
           <ApplicationForm
             action={createApplication}
             currentResume={currentResume}
+            enableUrlImport
             submitLabel="Save application"
             footer={
               <Link

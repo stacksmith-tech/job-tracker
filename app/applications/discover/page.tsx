@@ -13,7 +13,12 @@ import { cleanSkillLabel, rankDiscoveredJobs } from "@/lib/job-matcher";
 export const dynamic = "force-dynamic";
 
 function parseSource(raw: string | undefined): FeedSourceFilter {
-  if (raw === "remotive" || raw === "arbeitnow" || raw === "board") {
+  if (
+    raw === "watchlist" ||
+    raw === "remotive" ||
+    raw === "arbeitnow" ||
+    raw === "board"
+  ) {
     return raw;
   }
   return "all";
@@ -39,36 +44,40 @@ export default async function DiscoverJobsPage({
   const remoteOnly = params.remote === "1";
   const sort = params.sort === "newest" ? "newest" : "match";
 
-  const [loaded, feed] = await Promise.all([
-    runDb((db) =>
-      Promise.all([
-        db.profile.findUnique({
-          where: { userId },
-          select: {
-            headline: true,
-            skills: true,
-            location: true,
-          },
-        }),
-        db.application.findMany({
-          where: { userId, archivedAt: null },
-          select: { id: true, company: true, role: true, url: true },
-        }),
-      ])
-    ),
-    fetchJobFeeds({
-      source,
-      query,
-      boardSlug: board,
-      remoteOnly,
-    }),
-  ]);
+  const loaded = await runDb((db) =>
+    Promise.all([
+      db.profile.findUnique({
+        where: { userId },
+        select: {
+          headline: true,
+          skills: true,
+          location: true,
+        },
+      }),
+      db.application.findMany({
+        where: { userId, archivedAt: null },
+        select: { id: true, company: true, role: true, url: true },
+      }),
+      db.watchedCompany.findMany({
+        where: { userId },
+        orderBy: { createdAt: "asc" },
+        select: { id: true, slug: true, label: true, ats: true },
+      }),
+    ])
+  );
 
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
 
-  const [profile, trackedApplications] = loaded.data;
+  const [profile, trackedApplications, watchedCompanies] = loaded.data;
+  const feed = await fetchJobFeeds({
+    source,
+    query,
+    boardSlug: board,
+    watchedCompanies,
+    remoteOnly,
+  });
   const profileSkills = Array.from(
     new Set((profile?.skills ?? []).map(cleanSkillLabel).filter(Boolean))
   );
@@ -150,6 +159,7 @@ export default async function DiscoverJobsPage({
 
       <DiscoverFeed
         jobs={rankedJobs}
+        watchedCompanies={watchedCompanies}
         initialQuery={query}
         initialSource={source}
         initialBoard={board}

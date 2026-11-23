@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ExtensionTokenCard } from "@/components/extension-token-card";
 import { ProfileForm } from "@/components/profile-form";
 import {
   Card,
@@ -23,12 +24,23 @@ export default async function ProfileSettingsPage() {
         where: { userId },
         select: { id: true },
       }),
+      db.apiToken.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          name: true,
+          prefix: true,
+          lastUsedAt: true,
+          createdAt: true,
+        },
+      }),
     ])
   );
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const [profile, resume] = loaded.data;
+  const [profile, resume, apiTokens] = loaded.data;
 
   return (
     <PageShell width="narrow">
@@ -56,6 +68,27 @@ export default async function ProfileSettingsPage() {
         </CardHeader>
         <CardContent>
           <ProfileForm saved={profile} hasResume={Boolean(resume)} />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Chrome Extension &amp; API tokens</CardTitle>
+          <CardDescription>
+            Connect the companion extension in <code>extension/</code> for
+            1-click job saving and form autofill from your profile.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ExtensionTokenCard
+            tokens={apiTokens.map((t) => ({
+              id: t.id,
+              name: t.name,
+              prefix: t.prefix,
+              lastUsedAt: t.lastUsedAt?.toISOString() ?? null,
+              createdAt: t.createdAt.toISOString(),
+            }))}
+          />
         </CardContent>
       </Card>
     </PageShell>
