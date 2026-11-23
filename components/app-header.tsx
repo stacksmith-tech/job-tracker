@@ -61,6 +61,7 @@ export async function AppHeader() {
         name: user.name,
         email: user.email,
         initials: userInitials(user.name, user.email),
+        theme: user.theme,
       }}
       radarCount={radarCount}
     />

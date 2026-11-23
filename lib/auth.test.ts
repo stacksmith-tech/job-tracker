@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { changePasswordAction } from "@/app/actions/auth";
+import { updateUserThemeAction } from "@/app/actions/theme";
 import {
   checkPasswordRules,
   sanitizeNextPath,
@@ -248,5 +249,32 @@ describe("password reset token lifecycle", () => {
 
     const updated = await prisma.user.findUnique({ where: { id: user.id } });
     expect(await verifyPassword("NewStrongPass2@", updated?.passwordHash)).toBe(true);
+  });
+
+  it("defaults user theme to light and persists per-user theme preference", async () => {
+    const userA = await prisma.user.create({
+      data: {
+        id: "user_A",
+        email: "theme-a@example.com",
+        passwordHash: await hashPassword("ThemePass1!"),
+      },
+    });
+    const userB = await prisma.user.create({
+      data: {
+        id: "user_B",
+        email: "theme-b@example.com",
+        passwordHash: await hashPassword("ThemePass1!"),
+      },
+    });
+
+    expect(userA.theme).toBe("light");
+    expect(userB.theme).toBe("light");
+
+    await updateUserThemeAction("dark");
+
+    const refreshedA = await prisma.user.findUnique({ where: { id: "user_A" } });
+    const refreshedB = await prisma.user.findUnique({ where: { id: "user_B" } });
+    expect(refreshedA?.theme).toBe("dark");
+    expect(refreshedB?.theme).toBe("light");
   });
 });

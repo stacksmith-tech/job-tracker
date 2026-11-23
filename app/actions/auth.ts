@@ -21,6 +21,7 @@ import {
   createPasswordResetToken,
 } from "@/lib/password-reset";
 import { createSession, deleteCurrentSession, getSession } from "@/lib/session";
+import { clearThemeCookie, setThemeCookie } from "@/app/actions/theme";
 
 export async function signInAction(
   _prev: AuthFormState,
@@ -37,7 +38,7 @@ export async function signInAction(
   try {
     const user = await prisma.user.findUnique({
       where: { email },
-      select: { id: true, passwordHash: true },
+      select: { id: true, passwordHash: true, theme: true },
     });
 
     const valid = await verifyPassword(password, user?.passwordHash);
@@ -49,6 +50,7 @@ export async function signInAction(
     }
 
     await createSession(user.id);
+    await setThemeCookie(user.theme === "dark" ? "dark" : "light");
     userId = user.id;
   } catch (error) {
     console.error("Sign-in failed", error);
@@ -103,6 +105,7 @@ export async function signUpAction(
     });
 
     await createSession(user.id);
+    await setThemeCookie("light");
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -130,6 +133,7 @@ export async function signUpAction(
 
 export async function signOutAction() {
   await deleteCurrentSession();
+  await clearThemeCookie();
   revalidatePath("/", "layout");
   redirect("/sign-in");
 }

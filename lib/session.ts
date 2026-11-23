@@ -8,10 +8,13 @@ import {
   SESSION_TTL_MS,
 } from "@/lib/session-token";
 
+export type UserTheme = "light" | "dark";
+
 export type SessionUser = {
   id: string;
   email: string;
   name: string | null;
+  theme: UserTheme;
 };
 
 export type ActiveSession = {
@@ -74,6 +77,7 @@ export async function lookupSessionByToken(
           id: true,
           email: true,
           name: true,
+          theme: true,
         },
       },
     },
@@ -93,7 +97,12 @@ export async function lookupSessionByToken(
   return {
     sessionId: session.id,
     userId: session.userId,
-    user: session.user,
+    user: {
+      id: session.user.id,
+      email: session.user.email,
+      name: session.user.name,
+      theme: session.user.theme === "dark" ? "dark" : "light",
+    },
     expiresAt: session.expiresAt,
   };
 }
