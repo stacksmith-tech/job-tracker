@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Briefcase, FileSpreadsheet, FileText, Kanban } from "lucide-react";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const SAMPLE_PIPELINE = [
   {
@@ -43,7 +44,7 @@ export function AuthShell({
 }) {
   return (
     <div className="grid flex-1 lg:grid-cols-2">
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-primary p-10 text-primary-foreground lg:flex xl:p-14">
+      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-white/10 bg-[#171717] p-10 text-zinc-50 lg:flex xl:p-14">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 opacity-[0.07]"
@@ -55,11 +56,11 @@ export function AuthShell({
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full bg-primary-foreground/10 blur-3xl"
+          className="pointer-events-none absolute -top-24 -right-24 h-80 w-80 rounded-full bg-white/10 blur-3xl"
         />
 
         <div className="relative flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-lg bg-primary-foreground/12 ring-1 ring-primary-foreground/20">
+          <span className="flex size-9 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/20">
             <Briefcase className="size-4" />
           </span>
           <span className="text-sm font-semibold tracking-tight">
@@ -72,15 +73,15 @@ export function AuthShell({
             <h1 className="text-3xl font-semibold tracking-tight text-balance xl:text-4xl">
               Your job search, organized from wishlist to offer.
             </h1>
-            <p className="text-sm leading-relaxed text-primary-foreground/75">
+            <p className="text-sm leading-relaxed text-zinc-400">
               Keep every role, interview note, and resume version in one calm
               workspace — scoped strictly to your account.
             </p>
           </div>
 
-          <div className="rounded-xl border border-primary-foreground/15 bg-primary-foreground/[0.04] p-4 backdrop-blur-sm">
-            <div className="mb-3 flex items-center justify-between text-xs text-primary-foreground/60">
-              <span className="font-medium text-primary-foreground/85">
+          <div className="rounded-xl border border-white/12 bg-white/[0.04] p-4 backdrop-blur-sm">
+            <div className="mb-3 flex items-center justify-between text-xs text-zinc-400">
+              <span className="font-medium text-zinc-200">
                 Active pipeline
               </span>
               <span>3 roles tracked</span>
@@ -89,13 +90,13 @@ export function AuthShell({
               {SAMPLE_PIPELINE.map((item) => (
                 <div
                   key={item.company}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-primary-foreground/10 bg-primary-foreground/[0.04] px-3 py-2.5"
+                  className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-primary-foreground">
+                    <p className="truncate text-sm font-medium text-zinc-50">
                       {item.company}
                     </p>
-                    <p className="truncate text-xs text-primary-foreground/65">
+                    <p className="truncate text-xs text-zinc-400">
                       {item.role}
                     </p>
                   </div>
@@ -111,23 +112,26 @@ export function AuthShell({
           </div>
         </div>
 
-        <div className="relative grid gap-3 text-xs text-primary-foreground/75 sm:grid-cols-3">
+        <div className="relative grid gap-3 text-xs text-zinc-400 sm:grid-cols-3">
           <div className="flex items-center gap-2">
-            <Kanban className="size-4 shrink-0 text-primary-foreground/90" />
+            <Kanban className="size-4 shrink-0 text-zinc-200" />
             <span>List &amp; Kanban board</span>
           </div>
           <div className="flex items-center gap-2">
-            <FileText className="size-4 shrink-0 text-primary-foreground/90" />
+            <FileText className="size-4 shrink-0 text-zinc-200" />
             <span>Local resume parsing</span>
           </div>
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="size-4 shrink-0 text-primary-foreground/90" />
+            <FileSpreadsheet className="size-4 shrink-0 text-zinc-200" />
             <span>Full CSV round-trip</span>
           </div>
         </div>
       </aside>
 
-      <main className="flex flex-1 flex-col items-center justify-center bg-background p-6 sm:p-10">
+      <main className="relative flex flex-1 flex-col items-center justify-center p-6 sm:p-10">
+        <div className="absolute top-4 right-4">
+          <ThemeToggle />
+        </div>
         <div className="flex w-full max-w-sm flex-col gap-6">
           <div className="flex items-center gap-2 lg:hidden">
             <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">

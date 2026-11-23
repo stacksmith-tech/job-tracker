@@ -1,6 +1,7 @@
 export type AuthFieldErrors = {
   name?: string;
   email?: string;
+  currentPassword?: string;
   password?: string;
   confirmPassword?: string;
 };

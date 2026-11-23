@@ -115,10 +115,10 @@ export default async function ApplicationsBoardPage({
                           variant="outline"
                           className={
                             radar.isGhosted
-                              ? "border-red-500/30 bg-red-500/10 text-red-700"
+                              ? "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
                               : radar.urgency === "overdue"
-                                ? "border-amber-500/35 bg-amber-500/15 text-amber-800"
-                                : "border-sky-500/35 bg-sky-500/15 text-sky-800"
+                                ? "border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                                : "border-sky-500/35 bg-sky-500/15 text-sky-800 dark:text-sky-300"
                           }
                         >
                           {radar.isGhosted

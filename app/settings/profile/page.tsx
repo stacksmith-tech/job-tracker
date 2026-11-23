@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChangePasswordCard } from "@/components/change-password-card";
 import { ExtensionTokenCard } from "@/components/extension-token-card";
 import { ProfileForm } from "@/components/profile-form";
 import {
@@ -19,6 +20,10 @@ export default async function ProfileSettingsPage() {
   const userId = await requireUserId();
   const loaded = await runDb((db) =>
     Promise.all([
+      db.user.findUnique({
+        where: { id: userId },
+        select: { email: true },
+      }),
       db.profile.findUnique({ where: { userId } }),
       db.resume.findUnique({
         where: { userId },
@@ -40,7 +45,7 @@ export default async function ProfileSettingsPage() {
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const [profile, resume, apiTokens] = loaded.data;
+  const [account, profile, resume, apiTokens] = loaded.data;
 
   return (
     <PageShell width="narrow">
@@ -91,6 +96,20 @@ export default async function ProfileSettingsPage() {
           />
         </CardContent>
       </Card>
+
+      {account ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Account security &amp; password</CardTitle>
+            <CardDescription>
+              Update your password directly or send yourself a reset link.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ChangePasswordCard userEmail={account.email} />
+          </CardContent>
+        </Card>
+      ) : null}
     </PageShell>
   );
 }

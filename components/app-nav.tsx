@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { signOutAction } from "@/app/actions/auth";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -137,6 +138,8 @@ export function AppNav({
               </span>
             </div>
 
+            <ThemeToggle />
+
             <form action={signOutAction}>
               <button
                 type="submit"
@@ -149,6 +152,7 @@ export function AppNav({
 
           {/* Mobile & tablet compact top controls */}
           <div className="flex items-center gap-1.5 lg:hidden">
+            <ThemeToggle />
             <Link
               href="/applications/new"
               className={buttonVariants({ size: "sm" })}

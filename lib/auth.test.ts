@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { changePasswordAction } from "@/app/actions/auth";
 import {
   checkPasswordRules,
   sanitizeNextPath,
@@ -214,5 +215,38 @@ describe("password reset token lifecycle", () => {
     expect(await verifyPasswordResetToken(resetToken)).toBeNull();
     const replay = await consumePasswordResetToken(resetToken, "AnotherPass3#");
     expect(replay.ok).toBe(false);
+  });
+
+  it("changePasswordAction verifies current password and enforces strength rules", async () => {
+    const user = await prisma.user.create({
+      data: {
+        id: "user_A",
+        email: "change-pass@example.com",
+        passwordHash: await hashPassword("CurrentPass1!"),
+      },
+    });
+
+    const wrongCurrent = await changePasswordAction(
+      {},
+      makeForm({
+        currentPassword: "WrongPassword1!",
+        password: "NewStrongPass2@",
+        confirmPassword: "NewStrongPass2@",
+      })
+    );
+    expect(wrongCurrent.fieldErrors?.currentPassword).toMatch(/incorrect/i);
+
+    const ok = await changePasswordAction(
+      {},
+      makeForm({
+        currentPassword: "CurrentPass1!",
+        password: "NewStrongPass2@",
+        confirmPassword: "NewStrongPass2@",
+      })
+    );
+    expect(ok.success).toMatch(/updated/i);
+
+    const updated = await prisma.user.findUnique({ where: { id: user.id } });
+    expect(await verifyPassword("NewStrongPass2@", updated?.passwordHash)).toBe(true);
   });
 });

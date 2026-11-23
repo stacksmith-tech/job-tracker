@@ -7,10 +7,12 @@ import {
   type AuthFormState,
   isValidEmail,
   normalizeEmail,
+  validateNewPassword,
   validateResetPasswordInput,
   validateSignInInput,
   validateSignUpInput,
 } from "@/lib/auth-validation";
+import { requireUserId } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { resolveAppOrigin, sendPasswordResetEmail } from "@/lib/email";
 import { hashPassword, verifyPassword } from "@/lib/password";
@@ -18,7 +20,7 @@ import {
   consumePasswordResetToken,
   createPasswordResetToken,
 } from "@/lib/password-reset";
-import { createSession, deleteCurrentSession } from "@/lib/session";
+import { createSession, deleteCurrentSession, getSession } from "@/lib/session";
 
 export async function signInAction(
   _prev: AuthFormState,
@@ -218,4 +220,120 @@ export async function resetPasswordAction(
   }
 
   return { error: "Could not reset your password." };
+}
+
+export async function changePasswordAction(
+  _prev: AuthFormState,
+  formData: FormData
+): Promise<AuthFormState> {
+  const userId = await requireUserId();
+
+  const currentPassword =
+    typeof formData.get("currentPassword") === "string"
+      ? String(formData.get("currentPassword"))
+      : "";
+  const password =
+    typeof formData.get("password") === "string"
+      ? String(formData.get("password"))
+      : "";
+  const confirmPassword =
+    typeof formData.get("confirmPassword") === "string"
+      ? String(formData.get("confirmPassword"))
+      : "";
+
+  const fieldErrors: NonNullable<AuthFormState["fieldErrors"]> = {};
+  if (!currentPassword) {
+    fieldErrors.currentPassword = "Enter your current password.";
+  }
+  const passwordError = validateNewPassword(password);
+  if (passwordError) {
+    fieldErrors.password = passwordError;
+  } else if (currentPassword && password === currentPassword) {
+    fieldErrors.password = "New password must be different from your current password.";
+  }
+  if (!confirmPassword) {
+    fieldErrors.confirmPassword = "Confirm your new password.";
+  } else if (password && confirmPassword !== password) {
+    fieldErrors.confirmPassword = "Passwords do not match.";
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      error: "Please fix the highlighted fields.",
+      fieldErrors,
+    };
+  }
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, passwordHash: true },
+    });
+
+    const valid = await verifyPassword(currentPassword, user?.passwordHash);
+    if (!user || !valid) {
+      return {
+        error: "Please fix the highlighted fields.",
+        fieldErrors: { currentPassword: "Current password is incorrect." },
+      };
+    }
+
+    const nextHash = await hashPassword(password);
+    const activeSession = await getSession();
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash: nextHash },
+      }),
+      prisma.session.deleteMany({
+        where: activeSession
+          ? { userId: user.id, id: { not: activeSession.sessionId } }
+          : { userId: user.id },
+      }),
+    ]);
+
+    return {
+      success: "Password updated. Other active sessions have been signed out.",
+    };
+  } catch (error) {
+    console.error("Change password failed", error);
+    return {
+      error: "Could not update your password right now. Please try again.",
+    };
+  }
+}
+
+export async function sendResetEmailForCurrentUserAction(): Promise<
+  { ok: true; message: string } | { ok: false; error: string }
+> {
+  const userId = await requireUserId();
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, name: true },
+    });
+    if (!user) {
+      return { ok: false, error: "Account not found." };
+    }
+
+    const { token } = await createPasswordResetToken(user.id);
+    const origin = await resolveAppOrigin();
+    const resetUrl = `${origin}/reset-password?token=${encodeURIComponent(token)}`;
+    const sent = await sendPasswordResetEmail({
+      to: user.email,
+      name: user.name,
+      resetUrl,
+    });
+    if (!sent.ok) {
+      return { ok: false, error: sent.error };
+    }
+    return {
+      ok: true,
+      message: `Password reset link sent to ${user.email}.`,
+    };
+  } catch (error) {
+    console.error("Failed to send reset email", error);
+    return { ok: false, error: "Could not send reset email right now." };
+  }
 }

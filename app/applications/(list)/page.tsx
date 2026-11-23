@@ -228,8 +228,8 @@ export default async function ApplicationsPage({
                               variant="outline"
                               className={
                                 radar.isGhosted
-                                  ? "border-red-500/30 bg-red-500/10 text-red-700"
-                                  : "border-amber-500/35 bg-amber-500/15 text-amber-800"
+                                  ? "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
+                                  : "border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300"
                               }
                             >
                               {radar.isGhosted ? "Ghosted?" : "Follow up"}
@@ -324,8 +324,8 @@ export default async function ApplicationsPage({
                                         variant="outline"
                                         className={
                                           radar.isGhosted
-                                            ? "border-red-500/30 bg-red-500/10 text-red-700"
-                                            : "border-amber-500/35 bg-amber-500/15 text-amber-800"
+                                            ? "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
+                                            : "border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300"
                                         }
                                       >
                                         {radar.isGhosted
