@@ -30,10 +30,10 @@ export function ApplicationFilters({
     <form
       method="get"
       action="/applications"
-      className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:flex-wrap sm:items-end"
+      className="flex flex-col gap-2.5 rounded-lg border p-2.5 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3 sm:p-3"
     >
       {archived ? <input type="hidden" name="archived" value="1" /> : null}
-      <div className="flex min-w-56 flex-1 flex-col gap-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:min-w-48 sm:gap-2">
         <Label htmlFor="q">Search</Label>
         <Input
           id="q"

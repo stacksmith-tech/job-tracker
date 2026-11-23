@@ -118,98 +118,102 @@ export default async function PipelineRadarPage() {
 
   return (
     <PageShell>
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             Follow-Up Radar
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Auto-scheduled check-ins, stale application nudges, and ready-to-send
-            follow-up drafts.
+          <p className="text-xs text-muted-foreground sm:text-sm">
+            Auto-scheduled check-ins, stale nudges, and follow-up drafts.
           </p>
         </div>
         <div className="flex items-center gap-2">
           {!profile?.fullName ? (
             <Link
               href="/settings/profile"
-              className={buttonVariants({ variant: "outline" })}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
             >
-              Add profile for email signatures
+              Add signature
             </Link>
           ) : null}
-          <Link href="/applications/new" className={buttonVariants()}>
-            Add application
-          </Link>
+          <span className="hidden lg:inline-flex">
+            <Link
+              href="/applications/new"
+              className={buttonVariants({ size: "sm" })}
+            >
+              Add application
+            </Link>
+          </span>
         </div>
       </div>
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
+      <section className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+        <Card size="sm">
           <CardHeader className="pb-1">
-            <CardDescription className="flex items-center justify-between">
+            <CardDescription className="flex items-center justify-between text-xs">
               <span>Needs follow-up</span>
-              <BellRing className="size-4 text-muted-foreground" />
+              <BellRing className="size-3.5 text-muted-foreground" />
             </CardDescription>
-            <CardTitle className="text-2xl font-semibold">
+            <CardTitle className="text-xl font-semibold sm:text-2xl">
               {metrics.needsAttentionCount}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
+          <CardContent className="text-[11px] text-muted-foreground sm:text-xs">
             {metrics.overdueCount > 0
               ? `${metrics.overdueCount} overdue · ${metrics.dueSoonCount} due soon`
               : metrics.dueSoonCount > 0
-                ? `${metrics.dueSoonCount} coming up within 48h`
+                ? `${metrics.dueSoonCount} due within 48h`
                 : "No overdue follow-ups"}
           </CardContent>
         </Card>
 
-        <Card>
+        <Card size="sm">
           <CardHeader className="pb-1">
-            <CardDescription className="flex items-center justify-between">
+            <CardDescription className="flex items-center justify-between text-xs">
               <span>Active pipeline</span>
-              <Activity className="size-4 text-muted-foreground" />
+              <Activity className="size-3.5 text-muted-foreground" />
             </CardDescription>
-            <CardTitle className="text-2xl font-semibold">
+            <CardTitle className="text-xl font-semibold sm:text-2xl">
               {metrics.activeTotal}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            {metrics.stageCounts.INTERVIEW} interview · {metrics.stageCounts.OFFER}{" "}
-            offer
+          <CardContent className="text-[11px] text-muted-foreground sm:text-xs">
+            {metrics.stageCounts.INTERVIEW} interview ·{" "}
+            {metrics.stageCounts.OFFER} offer
           </CardContent>
         </Card>
 
-        <Card>
+        <Card size="sm">
           <CardHeader className="pb-1">
-            <CardDescription className="flex items-center justify-between">
+            <CardDescription className="flex items-center justify-between text-xs">
               <span>Response rate</span>
-              <TrendingUp className="size-4 text-muted-foreground" />
+              <TrendingUp className="size-3.5 text-muted-foreground" />
             </CardDescription>
-            <CardTitle className="text-2xl font-semibold">
+            <CardTitle className="text-xl font-semibold sm:text-2xl">
               {metrics.responseRatePct === null
                 ? "—"
                 : `${metrics.responseRatePct}%`}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
+          <CardContent className="text-[11px] text-muted-foreground sm:text-xs">
             {metrics.submittedCount > 0
-              ? `${metrics.respondedCount} of ${metrics.submittedCount} reached interview`
-              : "Apply to roles to track response rate"}
+              ? `${metrics.respondedCount}/${metrics.submittedCount} interviewed`
+              : "Apply to track rate"}
           </CardContent>
         </Card>
 
-        <Card>
+        <Card size="sm">
           <CardHeader className="pb-1">
-            <CardDescription className="flex items-center justify-between">
+            <CardDescription className="flex items-center justify-between text-xs">
               <span>Stale / Ghosted</span>
-              <Ghost className="size-4 text-muted-foreground" />
+              <Ghost className="size-3.5 text-muted-foreground" />
             </CardDescription>
-            <CardTitle className="text-2xl font-semibold">
+            <CardTitle className="text-xl font-semibold sm:text-2xl">
               {metrics.ghostedCount}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            Applied 14+ days ago with no update
+          <CardContent className="text-[11px] text-muted-foreground sm:text-xs">
+            Silent 14+ days
           </CardContent>
         </Card>
       </section>
@@ -292,11 +296,11 @@ export default async function PipelineRadarPage() {
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            {attentionItems.map((item) => (
+            {attentionItems.map((item, index) => (
               <RadarCard
                 key={item.id}
                 item={item}
-                defaultExpanded={item.urgency === "overdue"}
+                defaultExpanded={index === 0 && item.urgency === "overdue"}
               />
             ))}
           </div>

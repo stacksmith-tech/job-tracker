@@ -182,30 +182,37 @@ export default async function ApplicationsPage({
               ) : null}
             </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Company</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Date</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {applications.map((application) => (
-                  <TableRow key={application.id}>
-                    <TableCell className="max-w-[12rem] font-semibold">
-                      <span className="block truncate" title={application.company}>
-                        {application.company}
-                      </span>
-                    </TableCell>
-                    <TableCell className="max-w-[14rem] text-muted-foreground">
-                      <span className="block truncate" title={application.role}>
-                        {application.role}
-                      </span>
-                    </TableCell>
-                    <TableCell>
+            <>
+              {/* Mobile stacked compact cards (zero horizontal table scroll) */}
+              <div className="flex flex-col gap-2.5 md:hidden">
+                {applications.map((application) => {
+                  const radar = archived
+                    ? null
+                    : evaluateApplicationRadar(application, now);
+                  return (
+                    <article
+                      key={application.id}
+                      className="flex flex-col gap-2 rounded-lg border bg-background p-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <Link
+                            href={`/applications/${application.id}`}
+                            className="block truncate font-semibold leading-snug hover:underline"
+                          >
+                            {application.company}
+                          </Link>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {application.role}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                          {formatApplicationDate(
+                            application.appliedAt,
+                            application.createdAt
+                          )}
+                        </span>
+                      </div>
                       <div className="flex flex-wrap items-center gap-1">
                         <Badge
                           variant={statusVariant(application.status)}
@@ -215,42 +222,28 @@ export default async function ApplicationsPage({
                         </Badge>
                         {archived ? (
                           <Badge variant="outline">Archived</Badge>
-                        ) : (() => {
-                            const radar = evaluateApplicationRadar(application, now);
-                            if (radar.urgency === "overdue") {
-                              return (
-                                <Link href="/applications/radar">
-                                  <Badge
-                                    variant="outline"
-                                    className={
-                                      radar.isGhosted
-                                        ? "border-red-500/30 bg-red-500/10 text-red-700"
-                                        : "border-amber-500/35 bg-amber-500/15 text-amber-800"
-                                    }
-                                  >
-                                    {radar.isGhosted ? "Ghosted?" : "Follow up"}
-                                  </Badge>
-                                </Link>
-                              );
-                            }
-                            return null;
-                          })()}
+                        ) : radar?.urgency === "overdue" ? (
+                          <Link href="/applications/radar">
+                            <Badge
+                              variant="outline"
+                              className={
+                                radar.isGhosted
+                                  ? "border-red-500/30 bg-red-500/10 text-red-700"
+                                  : "border-amber-500/35 bg-amber-500/15 text-amber-800"
+                              }
+                            >
+                              {radar.isGhosted ? "Ghosted?" : "Follow up"}
+                            </Badge>
+                          </Link>
+                        ) : null}
                       </div>
-                    </TableCell>
-                    <TableCell>
-                      {formatApplicationDate(
-                        application.appliedAt,
-                        application.createdAt
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center justify-end gap-1">
-                        <VisitLink url={application.url} />
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        <VisitLink url={application.url} size="xs" />
                         <Link
                           href={`/applications/${application.id}`}
                           className={buttonVariants({
                             variant: "outline",
-                            size: "sm",
+                            size: "xs",
                           })}
                         >
                           Edit
@@ -258,26 +251,137 @@ export default async function ApplicationsPage({
                         {archived ? (
                           <RestoreApplicationButton
                             id={application.id}
-                            size="sm"
+                            size="xs"
                           />
                         ) : (
                           <ArchiveApplicationButton
                             id={application.id}
                             company={application.company}
-                            size="sm"
+                            size="xs"
                           />
                         )}
                         <DeleteApplicationButton
                           id={application.id}
                           company={application.company}
-                          size="sm"
+                          size="xs"
                         />
                       </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {/* Tablet & desktop table */}
+              <div className="hidden md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Company</TableHead>
+                      <TableHead>Role</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {applications.map((application) => (
+                      <TableRow key={application.id}>
+                        <TableCell className="max-w-[12rem] font-semibold">
+                          <span
+                            className="block truncate"
+                            title={application.company}
+                          >
+                            {application.company}
+                          </span>
+                        </TableCell>
+                        <TableCell className="max-w-[14rem] text-muted-foreground">
+                          <span
+                            className="block truncate"
+                            title={application.role}
+                          >
+                            {application.role}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Badge
+                              variant={statusVariant(application.status)}
+                              className={statusBadgeClass(application.status)}
+                            >
+                              {statusLabel(application.status)}
+                            </Badge>
+                            {archived ? (
+                              <Badge variant="outline">Archived</Badge>
+                            ) : (() => {
+                                const radar = evaluateApplicationRadar(
+                                  application,
+                                  now
+                                );
+                                if (radar.urgency === "overdue") {
+                                  return (
+                                    <Link href="/applications/radar">
+                                      <Badge
+                                        variant="outline"
+                                        className={
+                                          radar.isGhosted
+                                            ? "border-red-500/30 bg-red-500/10 text-red-700"
+                                            : "border-amber-500/35 bg-amber-500/15 text-amber-800"
+                                        }
+                                      >
+                                        {radar.isGhosted
+                                          ? "Ghosted?"
+                                          : "Follow up"}
+                                      </Badge>
+                                    </Link>
+                                  );
+                                }
+                                return null;
+                              })()}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          {formatApplicationDate(
+                            application.appliedAt,
+                            application.createdAt
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            <VisitLink url={application.url} />
+                            <Link
+                              href={`/applications/${application.id}`}
+                              className={buttonVariants({
+                                variant: "outline",
+                                size: "sm",
+                              })}
+                            >
+                              Edit
+                            </Link>
+                            {archived ? (
+                              <RestoreApplicationButton
+                                id={application.id}
+                                size="sm"
+                              />
+                            ) : (
+                              <ArchiveApplicationButton
+                                id={application.id}
+                                company={application.company}
+                                size="sm"
+                              />
+                            )}
+                            <DeleteApplicationButton
+                              id={application.id}
+                              company={application.company}
+                              size="sm"
+                            />
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

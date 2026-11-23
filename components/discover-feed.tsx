@@ -107,8 +107,8 @@ function JobResultCard({
     .slice(0, 4);
 
   return (
-    <article className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <article className="flex flex-col gap-2.5 rounded-xl border bg-card p-3 shadow-xs sm:gap-3 sm:p-4">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-semibold tracking-tight">
@@ -187,7 +187,7 @@ function JobResultCard({
       </div>
 
       {job.snippet ? (
-        <p className="text-sm leading-relaxed text-muted-foreground">
+        <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground sm:line-clamp-none sm:text-sm">
           {job.snippet}
         </p>
       ) : null}
@@ -315,27 +315,32 @@ export function DiscoverFeed({
           event.preventDefault();
           navigateWith();
         }}
-        className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs"
+        className="flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-xs sm:p-4"
       >
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[14rem] flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Filter by role, tech, or company (e.g. react, backend, python)…"
-              className="pl-8"
-            />
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex items-center gap-2 sm:min-w-0 sm:flex-1">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Role, tech, or company…"
+                className="pl-8"
+              />
+            </div>
+            <Button type="submit" size="sm" disabled={isNavigating}>
+              {isNavigating ? "…" : "Search"}
+            </Button>
           </div>
 
           <div className="flex flex-wrap items-center gap-1 rounded-lg border bg-muted/40 p-1">
             {(
               [
-                ["all", "All feeds"],
+                ["all", "All"],
                 ["watchlist", `Watchlist (${watchedCompanies.length})`],
                 ["remotive", "Remotive"],
                 ["arbeitnow", "Arbeitnow"],
-                ["board", "Company board"],
+                ["board", "Board"],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -347,7 +352,7 @@ export function DiscoverFeed({
                     navigateWith({ source: key });
                   }
                 }}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-md px-2 py-1 text-xs font-medium transition-colors sm:px-2.5 ${
                   source === key
                     ? "bg-background text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -357,10 +362,6 @@ export function DiscoverFeed({
               </button>
             ))}
           </div>
-
-          <Button type="submit" disabled={isNavigating}>
-            {isNavigating ? "Loading…" : "Search"}
-          </Button>
         </div>
 
         {source === "watchlist" ? (

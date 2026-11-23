@@ -93,41 +93,49 @@ export default async function DiscoverJobsPage({
 
   return (
     <PageShell>
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             Discover Jobs
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Live roles from public boards, ranked locally against your resume
-            skills — 1-click save to Wishlist or log as Applied.
+          <p className="text-xs text-muted-foreground sm:text-sm">
+            Live roles ranked against your resume skills — 1-click save or log.
           </p>
         </div>
         <Link
           href="/settings/profile"
-          className={buttonVariants({ variant: "outline" })}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
         >
-          {hasProfileCriteria ? "Edit match skills" : "Parse resume to auto-rank"}
+          {hasProfileCriteria ? "Edit skills" : "Set up Profile"}
         </Link>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/30 px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2.5 text-xs sm:px-4 sm:py-3 sm:text-sm">
         {hasProfileCriteria ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <span className="inline-flex items-center gap-1.5 font-medium">
-              <Sparkles className="size-4 text-emerald-600" />
-              Matching against:
+              <Sparkles className="size-3.5 text-emerald-600" />
+              Matching:
             </span>
             {profile?.headline ? (
               <Badge variant="secondary">{profile.headline}</Badge>
             ) : null}
-            {profileSkills.slice(0, 10).map((skill) => (
-              <Badge key={skill} variant="outline">
+            {profileSkills.slice(0, 10).map((skill, idx) => (
+              <Badge
+                key={skill}
+                variant="outline"
+                className={idx >= 4 ? "hidden sm:inline-flex" : undefined}
+              >
                 {skill}
               </Badge>
             ))}
+            {profileSkills.length > 4 ? (
+              <span className="text-xs text-muted-foreground sm:hidden">
+                +{profileSkills.length - 4} more
+              </span>
+            ) : null}
             {profileSkills.length > 10 ? (
-              <span className="text-xs text-muted-foreground">
+              <span className="hidden text-xs text-muted-foreground sm:inline">
                 +{profileSkills.length - 10} more
               </span>
             ) : null}

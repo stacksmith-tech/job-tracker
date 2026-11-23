@@ -1,14 +1,15 @@
 "use client";
 
-import { CircleHelp } from "lucide-react";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
+import { CircleHelp, FileSpreadsheet } from "lucide-react";
 import { importApplications } from "@/app/actions/import-applications";
 import { ExportCsvButton } from "@/components/export-csv-button";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { SubmitButton } from "@/components/submit-button";
 
 export function ImportCsvForm() {
   const [state, action] = useActionState(importApplications, {});
+  const [mobileOpen, setMobileOpen] = useState(false);
   const hasResult =
     state.created != null ||
     state.updated != null ||
@@ -16,17 +17,35 @@ export function ImportCsvForm() {
     (state.errors && state.errors.length > 0);
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-2">
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2 md:hidden">
+        <Button
+          type="button"
+          variant={mobileOpen ? "secondary" : "outline"}
+          size="sm"
+          onClick={() => setMobileOpen((prev) => !prev)}
+        >
+          <FileSpreadsheet className="size-3.5" />
+          {mobileOpen ? "Hide CSV" : "CSV"}
+        </Button>
+      </div>
+
+      <div
+        className={`${
+          mobileOpen ? "flex rounded-lg border bg-muted/30 p-3" : "hidden"
+        } flex-wrap items-end gap-2 md:flex md:rounded-none md:border-0 md:bg-transparent md:p-0`}
+      >
         <form action={action} className="flex flex-wrap items-end gap-2">
           <input
             name="file"
             type="file"
             accept=".csv,text/csv"
             required
-            className="max-w-56 text-sm file:mr-2 file:rounded-md file:border file:border-border file:bg-background file:px-2 file:py-1"
+            className="max-w-52 text-xs sm:max-w-56 sm:text-sm file:mr-2 file:rounded-md file:border file:border-border file:bg-background file:px-2 file:py-1"
           />
-          <SubmitButton pendingLabel="Importing…">Import CSV</SubmitButton>
+          <SubmitButton pendingLabel="Importing…" size="sm">
+            Import CSV
+          </SubmitButton>
         </form>
         <ExportCsvButton />
         {/* File download — <Link> would client-navigate instead of saving the CSV. */}
