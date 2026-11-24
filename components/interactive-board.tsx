@@ -5,11 +5,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ApplicationStatus } from "@prisma/client";
 import {
+  Bookmark,
   ExternalLink,
   GripVertical,
   MessageSquarePlus,
+  MessagesSquare,
   Pencil,
+  Plus,
+  Send,
+  Trophy,
   X,
+  XCircle,
+  type LucideIcon,
 } from "lucide-react";
 import { addApplicationNote } from "@/app/actions/application-notes";
 import { updateApplicationStatus } from "@/app/actions/applications";
@@ -49,6 +56,53 @@ export type BoardCardData = {
   archived: boolean;
   radar: RadarCardItem | null;
   notes: BoardNoteItem[];
+};
+
+const STAGE_THEME: Record<
+  ApplicationStatus,
+  {
+    accentBorder: string;
+    headerWash: string;
+    iconColor: string;
+    emptyHint: string;
+    icon: LucideIcon;
+  }
+> = {
+  WISHLIST: {
+    accentBorder: "border-t-2 border-t-violet-500/70",
+    headerWash: "bg-gradient-to-b from-violet-500/[0.07] to-transparent",
+    iconColor: "text-violet-600 dark:text-violet-400",
+    emptyHint: "Save roles you want to research or apply to next.",
+    icon: Bookmark,
+  },
+  APPLIED: {
+    accentBorder: "border-t-2 border-t-indigo-500/75",
+    headerWash: "bg-gradient-to-b from-indigo-500/[0.07] to-transparent",
+    iconColor: "text-indigo-600 dark:text-indigo-400",
+    emptyHint: "Submitted applications appear here with 7-day check-ins.",
+    icon: Send,
+  },
+  INTERVIEW: {
+    accentBorder: "border-t-2 border-t-sky-500/80",
+    headerWash: "bg-gradient-to-b from-sky-500/[0.08] to-transparent",
+    iconColor: "text-sky-600 dark:text-sky-400",
+    emptyHint: "Drag cards here once a recruiter or team reaches out.",
+    icon: MessagesSquare,
+  },
+  OFFER: {
+    accentBorder: "border-t-2 border-t-emerald-500/85",
+    headerWash: "bg-gradient-to-b from-emerald-500/[0.09] to-transparent",
+    iconColor: "text-emerald-600 dark:text-emerald-400",
+    emptyHint: "Drop an offer here to celebrate!",
+    icon: Trophy,
+  },
+  REJECTED: {
+    accentBorder: "border-t-2 border-t-rose-500/65",
+    headerWash: "bg-gradient-to-b from-rose-500/[0.06] to-transparent",
+    iconColor: "text-rose-600 dark:text-rose-400",
+    emptyHint: "Closed roles stay logged for accurate response-rate stats.",
+    icon: XCircle,
+  },
 };
 
 export function InteractiveBoard({
@@ -165,6 +219,8 @@ export function InteractiveBoard({
   function renderColumn(status: ApplicationStatus, isDesktop: boolean) {
     const cards = grouped[status];
     const isDropTarget = isDesktop && !archived && dragOverStatus === status;
+    const theme = STAGE_THEME[status];
+    const StageIcon = theme.icon;
 
     return (
       <section
@@ -208,13 +264,22 @@ export function InteractiveBoard({
             : undefined
         }
         className={cn(
-          "flex min-h-[16rem] flex-col rounded-xl border bg-muted/30 transition-all duration-150 xl:min-h-[26rem]",
-          isDropTarget && "border-primary/50 bg-primary/[0.04] ring-2 ring-primary/30"
+          "flex min-h-[16rem] flex-col overflow-hidden rounded-xl border bg-card/55 backdrop-blur-xs transition-all duration-150 xl:min-h-[26rem]",
+          theme.accentBorder,
+          isDropTarget && "border-primary/50 bg-primary/[0.06] ring-2 ring-primary/30"
         )}
       >
-        <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
-          <h2 className="text-sm font-medium">
-            {statusLabel(status)} ({cards.length})
+        <header
+          className={cn(
+            "flex items-center justify-between gap-2 border-b px-3 py-2.5",
+            theme.headerWash
+          )}
+        >
+          <h2 className="flex items-center gap-1.5 text-sm font-medium">
+            <StageIcon className={cn("size-3.5", theme.iconColor)} />
+            <span>
+              {statusLabel(status)} ({cards.length})
+            </span>
           </h2>
           <Badge
             variant={statusVariant(status)}
@@ -228,13 +293,42 @@ export function InteractiveBoard({
           {cards.length === 0 ? (
             <div
               className={cn(
-                "flex flex-1 items-center justify-center rounded-lg border border-dashed px-3 py-8 text-center text-xs text-muted-foreground transition-colors",
-                isDropTarget && "border-primary/60 text-foreground"
+                "flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-background/40 px-4 py-8 text-center transition-colors",
+                isDropTarget && "border-primary/60 bg-primary/[0.05] text-foreground"
               )}
             >
-              {isDropTarget
-                ? `Drop to move to ${statusLabel(status)}`
-                : `No ${statusLabel(status).toLowerCase()} applications`}
+              <span
+                className={cn(
+                  "flex size-9 items-center justify-center rounded-xl border bg-background shadow-2xs",
+                  theme.iconColor
+                )}
+              >
+                <StageIcon className="size-4" />
+              </span>
+              <p className="text-xs font-medium text-foreground/85">
+                {isDropTarget
+                  ? `Drop to move to ${statusLabel(status)}`
+                  : `No ${statusLabel(status).toLowerCase()} roles`}
+              </p>
+              {!isDropTarget ? (
+                <p className="max-w-[13rem] text-[11px] leading-relaxed text-muted-foreground">
+                  {theme.emptyHint}
+                </p>
+              ) : null}
+              {!archived &&
+              !isDropTarget &&
+              (status === "WISHLIST" || status === "APPLIED") ? (
+                <Link
+                  href="/applications/new"
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "xs" }),
+                    "mt-1"
+                  )}
+                >
+                  <Plus className="size-3" />
+                  Add role
+                </Link>
+              ) : null}
             </div>
           ) : (
             cards.map((card) => {
@@ -267,7 +361,12 @@ export function InteractiveBoard({
                   )}
                 >
                   <div className="flex items-start gap-2.5">
-                    <CompanyAvatar company={card.company} size="sm" className="mt-0.5" />
+                    <CompanyAvatar
+                      company={card.company}
+                      url={card.url}
+                      size="sm"
+                      className="mt-0.5"
+                    />
                     <button
                       type="button"
                       onClick={() => setSelectedId(card.id)}
@@ -456,7 +555,11 @@ export function InteractiveBoard({
           >
             <header className="flex items-start justify-between gap-3 border-b p-4 sm:p-5">
               <div className="flex min-w-0 items-start gap-3">
-                <CompanyAvatar company={selectedCard.company} size="lg" />
+                <CompanyAvatar
+                  company={selectedCard.company}
+                  url={selectedCard.url}
+                  size="lg"
+                />
                 <div className="min-w-0">
                   <h2 className="truncate text-lg font-semibold tracking-tight">
                     {selectedCard.company}

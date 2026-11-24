@@ -164,7 +164,9 @@ export function RadarCard({
     <article className="animate-card-enter flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-xs transition-colors hover:border-foreground/15 sm:p-4">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-3">
-          {!compact ? <CompanyAvatar company={item.company} /> : null}
+          {!compact ? (
+            <CompanyAvatar company={item.company} url={item.url} />
+          ) : null}
           <div className="min-w-0 flex-1">
           {!compact ? (
             <div className="flex flex-wrap items-center gap-2">

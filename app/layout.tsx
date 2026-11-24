@@ -32,7 +32,15 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} ${isDark ? "dark " : ""}h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-background text-foreground">
+      <body className="relative isolate flex min-h-full flex-col bg-background text-foreground">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
+        >
+          <div className="app-backdrop-grid absolute inset-0" />
+          <div className="absolute -top-36 left-1/2 h-[28rem] w-[56rem] -translate-x-1/2 rounded-full bg-gradient-to-tr from-sky-500/[0.08] via-emerald-500/[0.07] to-indigo-500/[0.08] blur-3xl dark:from-sky-500/[0.11] dark:via-emerald-500/[0.08] dark:to-violet-500/[0.11]" />
+          <div className="absolute top-1/3 -right-32 h-80 w-80 rounded-full bg-indigo-500/[0.05] blur-3xl dark:bg-indigo-500/[0.08]" />
+        </div>
         <ToastProvider>
           <Suspense fallback={<AppHeaderFallback />}>
             <AppHeader />

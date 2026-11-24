@@ -4,6 +4,7 @@ import { ArchiveApplicationButton } from "@/components/archive-application-butto
 import { CompanyAvatar } from "@/components/company-avatar";
 import { DeleteApplicationButton } from "@/components/delete-application-button";
 import { ImportCsvForm } from "@/components/import-csv-form";
+import { MomentumStrip } from "@/components/momentum-strip";
 import { RestoreApplicationButton } from "@/components/restore-application-button";
 import { VisitLink } from "@/components/visit-link";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +39,7 @@ import {
 } from "@/lib/application-query";
 import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
+import { computeWeeklyMomentum } from "@/lib/momentum";
 import { evaluateApplicationRadar } from "@/lib/pipeline-radar";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 
@@ -61,14 +63,31 @@ export default async function ApplicationsPage({
       }),
       db.application.count({ where: { userId, archivedAt: null } }),
       db.application.count({ where: { userId, archivedAt: { not: null } } }),
+      db.application.findMany({
+        where: { userId },
+        select: {
+          id: true,
+          company: true,
+          role: true,
+          url: true,
+          status: true,
+          appliedAt: true,
+          followUpAt: true,
+          lastFollowedUpAt: true,
+          archivedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
     ])
   );
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const [applications, activeCount, archivedCount] = loaded.data;
+  const [applications, activeCount, archivedCount, allForMomentum] = loaded.data;
   const totalCount = archived ? archivedCount : activeCount;
   const now = new Date();
+  const momentum = computeWeeklyMomentum(allForMomentum, now);
   const overdueInView = archived
     ? 0
     : applications.filter((app) => {
@@ -97,6 +116,10 @@ export default async function ApplicationsPage({
         </div>
         <ImportCsvForm />
       </div>
+
+      {!archived && activeCount > 0 ? (
+        <MomentumStrip metrics={momentum} />
+      ) : null}
 
       {!archived && overdueInView > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-sm">
@@ -199,6 +222,7 @@ export default async function ApplicationsPage({
                         <div className="flex min-w-0 items-center gap-2.5">
                           <CompanyAvatar
                             company={application.company}
+                            url={application.url}
                             size="sm"
                           />
                           <div className="min-w-0">
@@ -301,6 +325,7 @@ export default async function ApplicationsPage({
                           >
                             <CompanyAvatar
                               company={application.company}
+                              url={application.url}
                               size="sm"
                             />
                             <span className="block truncate">

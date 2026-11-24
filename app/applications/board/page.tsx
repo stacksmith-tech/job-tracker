@@ -5,6 +5,7 @@ import {
   InteractiveBoard,
   type BoardCardData,
 } from "@/components/interactive-board";
+import { MomentumStrip } from "@/components/momentum-strip";
 import { buttonVariants } from "@/components/ui/button";
 import {
   applicationsHref,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/application-status";
 import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
+import { computeWeeklyMomentum } from "@/lib/momentum";
 import {
   buildFollowUpDraft,
   evaluateApplicationRadar,
@@ -59,6 +61,22 @@ export default async function ApplicationsBoardPage({
           githubUrl: true,
         },
       }),
+      db.application.findMany({
+        where: { userId },
+        select: {
+          id: true,
+          company: true,
+          role: true,
+          url: true,
+          status: true,
+          appliedAt: true,
+          followUpAt: true,
+          lastFollowedUpAt: true,
+          archivedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
     ])
   );
 
@@ -66,8 +84,10 @@ export default async function ApplicationsBoardPage({
     return <DatabaseUnavailable />;
   }
 
-  const [applications, archivedCount, activeCount, profile] = loaded.data;
+  const [applications, archivedCount, activeCount, profile, allForMomentum] =
+    loaded.data;
   const now = new Date();
+  const momentum = computeWeeklyMomentum(allForMomentum, now);
 
   const cards: BoardCardData[] = applications.map((application) => {
     const radarEval =
@@ -151,6 +171,10 @@ export default async function ApplicationsBoardPage({
           <ImportCsvForm />
         </div>
       </div>
+
+      {!archived && activeCount > 0 ? (
+        <MomentumStrip metrics={momentum} />
+      ) : null}
 
       {applications.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed py-12 text-center">

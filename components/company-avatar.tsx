@@ -1,3 +1,7 @@
+"use client";
+
+import { useState } from "react";
+import { resolveCompanyDomain } from "@/lib/company-domain";
 import { cn } from "@/lib/utils";
 
 const PALETTE = [
@@ -33,13 +37,18 @@ function companyInitials(name: string): string {
 
 export function CompanyAvatar({
   company,
+  url,
   size = "md",
   className,
 }: {
   company: string;
+  url?: string | null;
   size?: "sm" | "md" | "lg";
   className?: string;
 }) {
+  const domain = resolveCompanyDomain(company, url);
+  const [failedDomain, setFailedDomain] = useState<string | null>(null);
+
   const colorClass = PALETTE[hashCompany(company) % PALETTE.length];
   const sizeClass =
     size === "sm"
@@ -47,6 +56,40 @@ export function CompanyAvatar({
       : size === "lg"
         ? "size-10 rounded-xl text-sm"
         : "size-8 rounded-lg text-xs";
+
+  const imgPadClass =
+    size === "sm" ? "p-0.5" : size === "lg" ? "p-1.5" : "p-1";
+
+  const showLogo = Boolean(domain && failedDomain !== domain);
+
+  if (showLogo && domain) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "inline-flex shrink-0 items-center justify-center overflow-hidden bg-white ring-1 ring-border select-none dark:bg-zinc-900",
+          sizeClass,
+          imgPadClass,
+          className
+        )}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className="size-full rounded-[3px] object-contain"
+          onLoad={(event) => {
+            if (event.currentTarget.naturalWidth <= 16) {
+              setFailedDomain(domain);
+            }
+          }}
+          onError={() => setFailedDomain(domain)}
+        />
+      </span>
+    );
+  }
 
   return (
     <span

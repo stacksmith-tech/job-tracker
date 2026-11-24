@@ -121,7 +121,7 @@ function JobResultCard({
     <article className="animate-card-enter flex flex-col gap-2.5 rounded-xl border bg-card p-3 shadow-xs transition-all hover:border-foreground/20 hover:shadow-sm sm:gap-3 sm:p-4">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-3">
-          <CompanyAvatar company={job.company} />
+          <CompanyAvatar company={job.company} url={job.url} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-semibold tracking-tight">
