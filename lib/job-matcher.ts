@@ -1,4 +1,11 @@
-export type JobSource = "remotive" | "arbeitnow" | "greenhouse" | "lever" | "ashby";
+export type JobSource =
+  | "himalayas"
+  | "jobicy"
+  | "remotive"
+  | "jsearch"
+  | "greenhouse"
+  | "lever"
+  | "ashby";
 
 export type DiscoveredJob = {
   externalId: string;
@@ -6,6 +13,7 @@ export type DiscoveredJob = {
   company: string;
   role: string;
   url: string;
+  logoUrl?: string | null;
   location: string;
   remote: boolean;
   salary: string | null;
@@ -104,6 +112,96 @@ export function cleanSkillLabel(raw: string): string {
   return raw.trim().replace(/^[A-Za-z][A-Za-z0-9 &/-]{1,28}:\s*/, "").trim();
 }
 
+const METRO_ALIASES: Record<string, string[]> = {
+  "san francisco": ["san francisco", "sf", "bay area", "south san francisco", "san mateo", "oakland", "berkeley"],
+  "san jose": ["san jose", "silicon valley", "sunnyvale", "mountain view", "palo alto", "santa clara", "menlo park", "cupertino", "redwood city"],
+  "new york": ["new york", "nyc", "manhattan", "brooklyn"],
+  "los angeles": ["los angeles", "santa monica", "culver city", "pasadena", "irvine", "burbank"],
+  seattle: ["seattle", "bellevue", "redmond", "kirkland"],
+  washington: ["washington, dc", "washington dc", "washington, d.c.", "arlington, va", "mclean, va", "reston, va"],
+  boston: ["boston", "cambridge, ma", "somerville, ma", "waltham"],
+  dallas: ["dallas", "plano", "irving", "fort worth"],
+  miami: ["miami", "fort lauderdale", "boca raton"],
+};
+
+const US_STATE_CODES = new Set([
+  "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA",
+  "HI", "ID", "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD",
+  "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ",
+  "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC",
+  "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY", "DC",
+]);
+
+function looksUnitedStatesEligible(location: string): boolean {
+  const lower = location.toLowerCase();
+  if (
+    /\b(united states|usa|u\.s\.a\.|u\.s\.|americas|north america|worldwide|anywhere|global)\b/i.test(
+      location
+    )
+  ) {
+    return true;
+  }
+  if (/^remote$/i.test(location.trim())) {
+    return true;
+  }
+  // Check ", CA" / ", NY" / "Remote - US" patterns
+  const stateMatch = location.match(/(?:,\s*|\b-\s*)([A-Z]{2})\b/);
+  if (stateMatch?.[1] && US_STATE_CODES.has(stateMatch[1])) {
+    return true;
+  }
+  if (/\bremote\b.*\bus\b|\bus\b.*\bremote\b/i.test(lower)) {
+    return true;
+  }
+  for (const aliases of Object.values(METRO_ALIASES)) {
+    if (aliases.some((alias) => lower.includes(alias))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function jobMatchesLocation(
+  job: { location: string; remote: boolean },
+  rawFilter: string | null | undefined
+): boolean {
+  const filter = (rawFilter ?? "").trim();
+  if (!filter || filter.toLowerCase() === "all") return true;
+
+  const filterLower = filter.toLowerCase();
+  const jobLocLower = job.location.toLowerCase();
+
+  if (filterLower === "remote" || filterLower === "remote anywhere") {
+    return (
+      job.remote ||
+      /\b(remote|anywhere|worldwide|distributed|work from home)\b/i.test(job.location)
+    );
+  }
+
+  if (
+    filterLower === "united states" ||
+    filterLower === "usa" ||
+    filterLower === "us"
+  ) {
+    return looksUnitedStatesEligible(job.location);
+  }
+
+  // Extract primary city name before comma or slash (e.g. "San Jose / Silicon Valley, CA" -> "san jose")
+  const primarySegment = filterLower
+    .split(",")[0]!
+    .split("/")[0]!
+    .trim();
+
+  if (!primarySegment) return true;
+
+  const aliases = METRO_ALIASES[primarySegment] ?? [primarySegment];
+  return aliases.some((alias) => {
+    if (alias.length <= 3) {
+      return skillMatchesText(alias, jobLocLower);
+    }
+    return jobLocLower.includes(alias);
+  });
+}
+
 export function scoreJobAgainstProfile(
   job: DiscoveredJob,
   profile: MatchProfile | null | undefined,
@@ -158,6 +256,13 @@ export function scoreJobAgainstProfile(
     }
   }
 
+  // Profile city / remote alignment bonus (up to 6 pts within 100 cap)
+  if (profile?.location?.trim()) {
+    if (jobMatchesLocation(job, profile.location)) {
+      score += 6;
+    }
+  }
+
   return {
     matchScore: Math.min(100, Math.max(0, score)),
     matchedSkills,
@@ -209,6 +314,7 @@ export function rankDiscoveredJobs(
       company: job.company,
       role: job.role,
       url: job.url,
+      logoUrl: job.logoUrl ?? null,
       location: job.location,
       remote: job.remote,
       salary: job.salary,

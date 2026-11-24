@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { saveDiscoveredJob } from "@/app/actions/discover";
 import { prisma } from "@/lib/db";
 import {
+  jobMatchesLocation,
   makeSnippet,
   rankDiscoveredJobs,
   scoreJobAgainstProfile,
@@ -70,8 +71,8 @@ describe("job matcher and ranking", () => {
       searchText: "TypeScript React Next.js PostgreSQL",
     });
     const duplicateStrong = makeJob({
-      externalId: "arbeitnow:dup",
-      source: "arbeitnow",
+      externalId: "himalayas:dup",
+      source: "himalayas",
       company: "MatchCo",
       role: "Senior React Engineer",
       url: "https://matchco.example/jobs/1",
@@ -108,6 +109,29 @@ describe("job matcher and ranking", () => {
     expect(ranked[1]?.company).toBe("OtherCo");
     expect(ranked[1]?.trackedApplicationId).toBeNull();
     expect(ranked[0]!.matchScore).toBeGreaterThan(ranked[1]!.matchScore);
+  });
+
+  it("filters jobs by US cities, metro aliases, United States, and Remote", () => {
+    const sfJob = { location: "San Francisco, CA (Hybrid)", remote: false };
+    const bayAreaJob = { location: "South San Francisco, CA", remote: false };
+    const nycJob = { location: "Brooklyn, NY", remote: false };
+    const usRemoteJob = { location: "Remote - US", remote: true };
+    const ausRemoteJob = { location: "Remote (Australia)", remote: true };
+    const berlinJob = { location: "Berlin, Germany", remote: false };
+
+    expect(jobMatchesLocation(sfJob, "")).toBe(true);
+    expect(jobMatchesLocation(sfJob, "San Francisco, CA")).toBe(true);
+    expect(jobMatchesLocation(bayAreaJob, "San Francisco, CA")).toBe(true);
+    expect(jobMatchesLocation(nycJob, "New York, NY")).toBe(true);
+    expect(jobMatchesLocation(sfJob, "New York, NY")).toBe(false);
+
+    expect(jobMatchesLocation(usRemoteJob, "United States")).toBe(true);
+    expect(jobMatchesLocation(sfJob, "United States")).toBe(true);
+    expect(jobMatchesLocation(ausRemoteJob, "United States")).toBe(false);
+    expect(jobMatchesLocation(berlinJob, "United States")).toBe(false);
+
+    expect(jobMatchesLocation(usRemoteJob, "Remote")).toBe(true);
+    expect(jobMatchesLocation(sfJob, "Remote")).toBe(false);
   });
 });
 

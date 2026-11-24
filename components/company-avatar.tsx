@@ -38,16 +38,18 @@ function companyInitials(name: string): string {
 export function CompanyAvatar({
   company,
   url,
+  logoUrl,
   size = "md",
   className,
 }: {
   company: string;
   url?: string | null;
+  logoUrl?: string | null;
   size?: "sm" | "md" | "lg";
   className?: string;
 }) {
   const domain = resolveCompanyDomain(company, url);
-  const [failedDomain, setFailedDomain] = useState<string | null>(null);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   const colorClass = PALETTE[hashCompany(company) % PALETTE.length];
   const sizeClass =
@@ -60,9 +62,19 @@ export function CompanyAvatar({
   const imgPadClass =
     size === "sm" ? "p-0.5" : size === "lg" ? "p-1.5" : "p-1";
 
-  const showLogo = Boolean(domain && failedDomain !== domain);
+  const cleanDirectLogo =
+    logoUrl && /^https?:\/\//i.test(logoUrl.trim()) ? logoUrl.trim() : null;
+  const faviconSrc = domain
+    ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`
+    : null;
+  const activeSrc =
+    cleanDirectLogo && failedSrc !== cleanDirectLogo
+      ? cleanDirectLogo
+      : faviconSrc && failedSrc !== faviconSrc
+        ? faviconSrc
+        : null;
 
-  if (showLogo && domain) {
+  if (activeSrc) {
     return (
       <span
         aria-hidden="true"
@@ -75,17 +87,17 @@ export function CompanyAvatar({
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`}
+          src={activeSrc}
           alt=""
           loading="lazy"
           referrerPolicy="no-referrer"
           className="size-full rounded-[3px] object-contain"
           onLoad={(event) => {
-            if (event.currentTarget.naturalWidth <= 16) {
-              setFailedDomain(domain);
+            if (!cleanDirectLogo && event.currentTarget.naturalWidth <= 16) {
+              setFailedSrc(activeSrc);
             }
           }}
-          onError={() => setFailedDomain(domain)}
+          onError={() => setFailedSrc(activeSrc)}
         />
       </span>
     );

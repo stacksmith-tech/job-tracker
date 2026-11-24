@@ -49,6 +49,9 @@ const ATS_SLUG_HOSTS = [
 const AGGREGATOR_HOSTS = [
   "remotive.com",
   "arbeitnow.com",
+  "himalayas.app",
+  "jobicy.com",
+  "themuse.com",
   "linkedin.com",
   "indeed.com",
   "glassdoor.com",
@@ -57,6 +60,7 @@ const AGGREGATOR_HOSTS = [
   "weworkremotely.com",
   "monster.com",
   "ziprecruiter.com",
+  "google.com",
 ];
 
 function stripCareerSubdomain(host: string): string {

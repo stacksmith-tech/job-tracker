@@ -1,13 +1,16 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   BookmarkPlus,
   Building2,
   Check,
+  ChevronDown,
   ExternalLink,
+  Globe2,
+  Layers,
   MapPin,
   Plus,
   Search,
@@ -29,11 +32,42 @@ import { Input } from "@/components/ui/input";
 import type { FeedSourceFilter } from "@/lib/job-feeds";
 import type { JobSource, ScoredJob } from "@/lib/job-matcher";
 
-const POPULAR_BOARDS = ["stripe", "discord", "figma", "linear", "databricks", "anthropic"];
+const POPULAR_BOARDS = [
+  "stripe",
+  "discord",
+  "figma",
+  "linear",
+  "databricks",
+  "anthropic",
+];
+
+const PRESET_US_LOCATIONS: ReadonlyArray<{
+  value: string;
+  label: string;
+  hint?: string;
+}> = [
+  { value: "", label: "All locations", hint: "Every feed" },
+  { value: "United States", label: "United States", hint: "US & Remote" },
+  { value: "Remote", label: "Remote", hint: "Work from anywhere" },
+  { value: "San Francisco, CA", label: "San Francisco, CA", hint: "Bay Area" },
+  { value: "San Jose, CA", label: "San Jose, CA", hint: "Silicon Valley" },
+  { value: "Sacramento, CA", label: "Sacramento, CA" },
+  { value: "Los Angeles, CA", label: "Los Angeles, CA", hint: "SoCal" },
+  { value: "Seattle, WA", label: "Seattle, WA", hint: "Bellevue / Redmond" },
+  { value: "New York, NY", label: "New York, NY", hint: "NYC Metro" },
+  { value: "Austin, TX", label: "Austin, TX" },
+  { value: "Boston, MA", label: "Boston, MA", hint: "Cambridge" },
+  { value: "Chicago, IL", label: "Chicago, IL" },
+  { value: "Denver, CO", label: "Denver, CO" },
+  { value: "Washington, DC", label: "Washington, DC", hint: "DMV" },
+  { value: "Atlanta, GA", label: "Atlanta, GA" },
+];
 
 const SOURCE_LABELS: Record<JobSource, string> = {
+  himalayas: "Himalayas",
+  jobicy: "Jobicy",
   remotive: "Remotive",
-  arbeitnow: "Arbeitnow",
+  jsearch: "JSearch",
   greenhouse: "Greenhouse",
   lever: "Lever",
   ashby: "Ashby",
@@ -121,7 +155,11 @@ function JobResultCard({
     <article className="animate-card-enter flex flex-col gap-2.5 rounded-xl border bg-card p-3 shadow-xs transition-all hover:border-foreground/20 hover:shadow-sm sm:gap-3 sm:p-4">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-3">
-          <CompanyAvatar company={job.company} url={job.url} />
+          <CompanyAvatar
+            company={job.company}
+            url={job.url}
+            logoUrl={job.logoUrl}
+          />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-semibold tracking-tight">
@@ -246,32 +284,137 @@ export function DiscoverFeed({
   watchedCompanies,
   initialQuery,
   initialSource,
+  initialLocation,
   initialBoard,
   initialRemoteOnly,
   initialSort,
   hasProfileCriteria,
+  profileLocation,
+  jsearchEnabled,
 }: {
   jobs: ScoredJob[];
   watchedCompanies: WatchedCompanyItem[];
   initialQuery: string;
   initialSource: FeedSourceFilter;
+  initialLocation: string;
   initialBoard: string;
   initialRemoteOnly: boolean;
   initialSort: "match" | "newest";
   hasProfileCriteria: boolean;
+  profileLocation: string | null;
+  jsearchEnabled: boolean;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState(initialQuery);
   const [source, setSource] = useState<FeedSourceFilter>(initialSource);
+  const [location, setLocation] = useState(initialLocation);
+  const [customCityInput, setCustomCityInput] = useState("");
   const [board, setBoard] = useState(initialBoard);
   const [watchInput, setWatchInput] = useState("");
   const [watchError, setWatchError] = useState<string | null>(null);
   const [remoteOnly, setRemoteOnly] = useState(initialRemoteOnly);
   const [sort, setSort] = useState<"match" | "newest">(initialSort);
+  const [openMenu, setOpenMenu] = useState<"source" | "location" | null>(null);
   const [isNavigating, startTransition] = useTransition();
   const [isWatchPending, startWatchTransition] = useTransition();
 
+  const sourceMenuRef = useRef<HTMLDivElement | null>(null);
+  const locationMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    function onPointerDown(event: MouseEvent) {
+      const target = event.target as Node;
+      if (
+        openMenu === "source" &&
+        sourceMenuRef.current &&
+        !sourceMenuRef.current.contains(target)
+      ) {
+        setOpenMenu(null);
+      }
+      if (
+        openMenu === "location" &&
+        locationMenuRef.current &&
+        !locationMenuRef.current.contains(target)
+      ) {
+        setOpenMenu(null);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpenMenu(null);
+      }
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openMenu]);
+
   const watchedSlugs = new Set(watchedCompanies.map((c) => c.slug));
+
+  const sourceOptions: Array<{
+    key: FeedSourceFilter;
+    label: string;
+    subtitle: string;
+  }> = [
+    {
+      key: "all",
+      label: "All sources",
+      subtitle: "US Tech Hubs, Jobicy, Himalayas & Remotive",
+    },
+    {
+      key: "watchlist",
+      label: `My Watchlist (${watchedCompanies.length})`,
+      subtitle: "Your saved company job boards",
+    },
+    {
+      key: "us-tech",
+      label: "US Tech Hubs",
+      subtitle: "Stripe, Cloudflare, Discord, Figma, Linear & more",
+    },
+    {
+      key: "jobicy",
+      label: "Jobicy (US Remote)",
+      subtitle: "US-eligible English tech roles",
+    },
+    {
+      key: "himalayas",
+      label: "Himalayas",
+      subtitle: "English remote roles with salary data",
+    },
+    {
+      key: "remotive",
+      label: "Remotive",
+      subtitle: "Curated remote software engineering",
+    },
+    ...(jsearchEnabled
+      ? [
+          {
+            key: "jsearch" as const,
+            label: "Indeed · ZipRecruiter · LinkedIn",
+            subtitle: "Live aggregator search via JSearch",
+          },
+        ]
+      : []),
+    {
+      key: "board",
+      label: "Single Company Board…",
+      subtitle: "Lookup any Greenhouse, Lever, or Ashby slug",
+    },
+  ];
+
+  const activeSourceLabel =
+    sourceOptions.find((opt) => opt.key === source)?.label ?? "All sources";
+
+  const cleanProfileLocation = profileLocation?.trim() ?? "";
+  const profileMatchesPreset = PRESET_US_LOCATIONS.some(
+    (loc) => loc.value.toLowerCase() === cleanProfileLocation.toLowerCase()
+  );
+
+  const activeLocationLabel = location.trim() || "All locations";
 
   function handleAddWatch(slugToWatch: string) {
     setWatchError(null);
@@ -297,12 +440,14 @@ export function DiscoverFeed({
   function navigateWith(overrides?: {
     q?: string;
     source?: FeedSourceFilter;
+    location?: string;
     board?: string;
     remote?: boolean;
     sort?: "match" | "newest";
   }) {
     const nextQ = overrides?.q ?? query;
     const nextSource = overrides?.source ?? source;
+    const nextLocation = overrides?.location ?? location;
     const nextBoard = overrides?.board ?? board;
     const nextRemote = overrides?.remote ?? remoteOnly;
     const nextSort = overrides?.sort ?? sort;
@@ -310,6 +455,7 @@ export function DiscoverFeed({
     const params = new URLSearchParams();
     if (nextQ.trim()) params.set("q", nextQ.trim());
     if (nextSource !== "all") params.set("source", nextSource);
+    if (nextLocation.trim()) params.set("location", nextLocation.trim());
     if (nextSource === "board" && nextBoard.trim()) {
       params.set("board", nextBoard.trim());
     }
@@ -322,6 +468,18 @@ export function DiscoverFeed({
     });
   }
 
+  function selectLocation(nextLoc: string) {
+    setLocation(nextLoc);
+    setOpenMenu(null);
+    navigateWith({ location: nextLoc });
+  }
+
+  const hasActiveFilters =
+    Boolean(query.trim()) ||
+    source !== "all" ||
+    Boolean(location.trim()) ||
+    remoteOnly;
+
   return (
     <div className="flex flex-col gap-5">
       <form
@@ -331,14 +489,15 @@ export function DiscoverFeed({
         }}
         className="flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-xs sm:p-4"
       >
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <div className="flex items-center gap-2 sm:min-w-0 sm:flex-1">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+          {/* Search input */}
+          <div className="flex items-center gap-2 lg:min-w-0 lg:flex-1">
             <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Role, tech, or company…"
+                placeholder="Role, skill, or company (e.g. React, Backend, Stripe)…"
                 className="pl-8"
               />
             </div>
@@ -347,34 +506,220 @@ export function DiscoverFeed({
             </Button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 rounded-lg border bg-muted/40 p-1">
-            {(
-              [
-                ["all", "All"],
-                ["watchlist", `Watchlist (${watchedCompanies.length})`],
-                ["remotive", "Remotive"],
-                ["arbeitnow", "Arbeitnow"],
-                ["board", "Board"],
-              ] as const
-            ).map(([key, label]) => (
+          {/* Source & City Dropdowns */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:flex lg:items-center">
+            {/* Source Dropdown */}
+            <div ref={sourceMenuRef} className="relative">
               <button
-                key={key}
                 type="button"
-                onClick={() => {
-                  setSource(key);
-                  if (key !== "board" || board.trim()) {
-                    navigateWith({ source: key });
-                  }
-                }}
-                className={`rounded-md px-2 py-1 text-xs font-medium transition-colors sm:px-2.5 ${
-                  source === key
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
+                aria-haspopup="listbox"
+                aria-expanded={openMenu === "source"}
+                onClick={() =>
+                  setOpenMenu((prev) => (prev === "source" ? null : "source"))
+                }
+                className="flex h-8 w-full items-center justify-between gap-2 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/60 lg:min-w-44"
               >
-                {label}
+                <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                  <Layers className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{activeSourceLabel}</span>
+                </span>
+                <ChevronDown
+                  className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${
+                    openMenu === "source" ? "rotate-180" : ""
+                  }`}
+                />
               </button>
-            ))}
+
+              {openMenu === "source" ? (
+                <div
+                  role="listbox"
+                  aria-label="Job source"
+                  className="animate-fade-in absolute left-0 z-30 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg"
+                >
+                  <div className="px-2 py-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                    Job Feeds
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    {sourceOptions.map((opt) => {
+                      const active = source === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => {
+                            setSource(opt.key);
+                            setOpenMenu(null);
+                            if (opt.key !== "board" || board.trim()) {
+                              navigateWith({ source: opt.key });
+                            }
+                          }}
+                          className={`flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                            active
+                              ? "bg-primary/10 text-foreground"
+                              : "hover:bg-muted"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium">{opt.label}</div>
+                            <div className="truncate text-[11px] text-muted-foreground">
+                              {opt.subtitle}
+                            </div>
+                          </div>
+                          {active ? (
+                            <Check className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {!jsearchEnabled ? (
+                    <div className="mt-1.5 rounded-lg border border-dashed bg-muted/40 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                      <strong className="font-medium text-foreground">
+                        Indeed &amp; ZipRecruiter:
+                      </strong>{" "}
+                      Paste any job link in{" "}
+                      <Link
+                        href="/applications/new"
+                        className="underline underline-offset-2 hover:text-foreground"
+                      >
+                        Add application
+                      </Link>{" "}
+                      to auto-import, or set{" "}
+                      <code className="rounded bg-muted px-1">JSEARCH_API_KEY</code>{" "}
+                      for live search.
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            {/* City / Location Dropdown */}
+            <div ref={locationMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={openMenu === "location"}
+                onClick={() =>
+                  setOpenMenu((prev) =>
+                    prev === "location" ? null : "location"
+                  )
+                }
+                className="flex h-8 w-full items-center justify-between gap-2 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/60 lg:min-w-44"
+              >
+                <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                  {location.toLowerCase() === "remote" ? (
+                    <Globe2 className="size-3.5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <MapPin className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                  <span className="truncate">{activeLocationLabel}</span>
+                </span>
+                <ChevronDown
+                  className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${
+                    openMenu === "location" ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {openMenu === "location" ? (
+                <div
+                  role="listbox"
+                  aria-label="City or location"
+                  className="animate-fade-in absolute right-0 z-30 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg sm:left-0 sm:right-auto lg:right-0 lg:left-auto"
+                >
+                  {/* Custom city input */}
+                  <div className="mb-1.5 flex items-center gap-1.5 border-b pb-2">
+                    <Input
+                      value={customCityInput}
+                      onChange={(event) => setCustomCityInput(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          const trimmed = customCityInput.trim();
+                          if (trimmed) {
+                            setCustomCityInput("");
+                            selectLocation(trimmed);
+                          }
+                        }
+                      }}
+                      placeholder="Type any city or state…"
+                      className="h-7 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="secondary"
+                      disabled={!customCityInput.trim()}
+                      onClick={() => {
+                        const trimmed = customCityInput.trim();
+                        if (!trimmed) return;
+                        setCustomCityInput("");
+                        selectLocation(trimmed);
+                      }}
+                    >
+                      Apply
+                    </Button>
+                  </div>
+
+                  <div className="max-h-64 overflow-y-auto pr-0.5">
+                    {cleanProfileLocation && !profileMatchesPreset ? (
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={
+                          location.toLowerCase() ===
+                          cleanProfileLocation.toLowerCase()
+                        }
+                        onClick={() => selectLocation(cleanProfileLocation)}
+                        className={`mb-1 flex w-full items-center justify-between gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-emerald-500/15`}
+                      >
+                        <span className="truncate">
+                          My Profile: {cleanProfileLocation}
+                        </span>
+                        {location.toLowerCase() ===
+                        cleanProfileLocation.toLowerCase() ? (
+                          <Check className="size-3.5 shrink-0 text-emerald-600" />
+                        ) : null}
+                      </button>
+                    ) : null}
+
+                    {PRESET_US_LOCATIONS.map((preset) => {
+                      const active =
+                        location.trim().toLowerCase() ===
+                        preset.value.toLowerCase();
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => selectLocation(preset.value)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                            active
+                              ? "bg-primary/10 font-medium text-foreground"
+                              : "hover:bg-muted"
+                          }`}
+                        >
+                          <span className="truncate">{preset.label}</span>
+                          <span className="inline-flex shrink-0 items-center gap-1.5">
+                            {preset.hint ? (
+                              <span className="text-[10px] text-muted-foreground">
+                                {preset.hint}
+                              </span>
+                            ) : null}
+                            {active ? (
+                              <Check className="size-3.5 text-primary" />
+                            ) : null}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
 
@@ -511,18 +856,56 @@ export function DiscoverFeed({
         ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-2.5 text-xs">
-          <label className="inline-flex cursor-pointer items-center gap-2 font-medium">
-            <input
-              type="checkbox"
-              checked={remoteOnly}
-              onChange={(event) => {
-                const checked = event.target.checked;
-                setRemoteOnly(checked);
-                navigateWith({ remote: checked });
-              }}
-            />
-            Remote only
-          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 font-medium">
+              <input
+                type="checkbox"
+                checked={remoteOnly}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setRemoteOnly(checked);
+                  navigateWith({ remote: checked });
+                }}
+              />
+              Remote only
+            </label>
+
+            {location.trim() ? (
+              <span className="inline-flex items-center gap-1 rounded-full border bg-muted/50 py-0.5 pr-1 pl-2 text-[11px] font-medium">
+                <MapPin className="size-3 text-muted-foreground" />
+                {location}
+                <button
+                  type="button"
+                  aria-label="Clear location filter"
+                  onClick={() => selectLocation("")}
+                  className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X className="size-3" />
+                </button>
+              </span>
+            ) : null}
+
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setSource("all");
+                  setLocation("");
+                  setRemoteOnly(false);
+                  navigateWith({
+                    q: "",
+                    source: "all",
+                    location: "",
+                    remote: false,
+                  });
+                }}
+                className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              >
+                Reset filters
+              </button>
+            ) : null}
+          </div>
 
           <div className="flex items-center gap-2">
             <span className="text-muted-foreground">Sort by:</span>
@@ -558,10 +941,16 @@ export function DiscoverFeed({
         </div>
       </form>
 
-      <div className="flex items-center justify-between text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>
           Showing <strong className="text-foreground">{jobs.length}</strong>{" "}
           {jobs.length === 1 ? "matching role" : "matching roles"}
+          {location.trim() ? (
+            <>
+              {" "}
+              in <strong className="text-foreground">{location}</strong>
+            </>
+          ) : null}
         </span>
       </div>
 
@@ -569,8 +958,9 @@ export function DiscoverFeed({
         <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-14 text-center">
           <p className="font-medium">No matching jobs found</p>
           <p className="max-w-md text-sm text-muted-foreground">
-            Try clearing your search filter, turning off Remote only, or
-            switching to a company board like stripe, figma, or discord.
+            {location.trim() && remoteOnly
+              ? `You have both "${location}" and "Remote only" enabled. Try turning off Remote only for hybrid/on-site roles in ${location}, or switch location to All locations.`
+              : "Try broadening your city filter, switching source to All sources, or clearing your search keywords."}
           </p>
         </div>
       ) : (

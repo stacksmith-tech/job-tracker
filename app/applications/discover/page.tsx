@@ -7,7 +7,11 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
-import { fetchJobFeeds, type FeedSourceFilter } from "@/lib/job-feeds";
+import {
+  fetchJobFeeds,
+  isJSearchConfigured,
+  type FeedSourceFilter,
+} from "@/lib/job-feeds";
 import { cleanSkillLabel, rankDiscoveredJobs } from "@/lib/job-matcher";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +19,11 @@ export const dynamic = "force-dynamic";
 function parseSource(raw: string | undefined): FeedSourceFilter {
   if (
     raw === "watchlist" ||
+    raw === "us-tech" ||
+    raw === "jobicy" ||
+    raw === "himalayas" ||
     raw === "remotive" ||
-    raw === "arbeitnow" ||
+    raw === "jsearch" ||
     raw === "board"
   ) {
     return raw;
@@ -30,6 +37,7 @@ export default async function DiscoverJobsPage({
   searchParams: Promise<{
     q?: string;
     source?: string;
+    location?: string;
     board?: string;
     remote?: string;
     sort?: string;
@@ -40,6 +48,7 @@ export default async function DiscoverJobsPage({
 
   const query = params.q?.trim() ?? "";
   const source = parseSource(params.source);
+  const location = params.location?.trim() ?? "";
   const board = params.board?.trim() ?? "";
   const remoteOnly = params.remote === "1";
   const sort = params.sort === "newest" ? "newest" : "match";
@@ -74,6 +83,7 @@ export default async function DiscoverJobsPage({
   const feed = await fetchJobFeeds({
     source,
     query,
+    location,
     boardSlug: board,
     watchedCompanies,
     remoteOnly,
@@ -99,7 +109,8 @@ export default async function DiscoverJobsPage({
             Discover Jobs
           </h1>
           <p className="text-xs text-muted-foreground sm:text-sm">
-            Live roles ranked against your resume skills — 1-click save or log.
+            US &amp; remote English roles ranked against your resume skills —
+            1-click save or log.
           </p>
         </div>
         <Link
@@ -119,6 +130,9 @@ export default async function DiscoverJobsPage({
             </span>
             {profile?.headline ? (
               <Badge variant="secondary">{profile.headline}</Badge>
+            ) : null}
+            {profile?.location ? (
+              <Badge variant="outline">{profile.location}</Badge>
             ) : null}
             {profileSkills.slice(0, 10).map((skill, idx) => (
               <Badge
@@ -141,7 +155,7 @@ export default async function DiscoverJobsPage({
             ) : null}
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3 w-full">
+          <div className="flex w-full flex-wrap items-center justify-between gap-3">
             <p className="text-muted-foreground">
               Add skills in your Profile (or parse your resume) to automatically
               score and rank jobs for you.
@@ -170,10 +184,13 @@ export default async function DiscoverJobsPage({
         watchedCompanies={watchedCompanies}
         initialQuery={query}
         initialSource={source}
+        initialLocation={location}
         initialBoard={board}
         initialRemoteOnly={remoteOnly}
         initialSort={sort}
         hasProfileCriteria={hasProfileCriteria}
+        profileLocation={profile?.location ?? null}
+        jsearchEnabled={isJSearchConfigured()}
       />
     </PageShell>
   );
