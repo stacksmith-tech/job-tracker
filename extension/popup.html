@@ -5,79 +5,198 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Job Tracker</title>
     <style>
+      :root {
+        --bg: #ffffff;
+        --bg-card: #fafafa;
+        --bg-muted: #f4f4f5;
+        --fg: #18181b;
+        --fg-muted: #71717a;
+        --border: #e4e4e7;
+        --input-bg: #ffffff;
+        --input-border: #d4d4d8;
+        --primary-bg: #18181b;
+        --primary-fg: #ffffff;
+        --primary-hover: #27272a;
+        --ok-bg: #ecfdf5;
+        --ok-fg: #065f46;
+        --ok-border: #a7f3d0;
+        --warn-bg: #fffbeb;
+        --warn-fg: #92400e;
+        --warn-border: #fde68a;
+        --err-bg: #fef2f2;
+        --err-fg: #991b1b;
+        --err-border: #fecaca;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #111114;
+          --bg-card: #18181c;
+          --bg-muted: #222228;
+          --fg: #fafafa;
+          --fg-muted: #a1a1aa;
+          --border: #2c2c34;
+          --input-bg: #111114;
+          --input-border: #363640;
+          --primary-bg: #fafafa;
+          --primary-fg: #18181b;
+          --primary-hover: #e4e4e7;
+          --ok-bg: rgba(16, 185, 129, 0.16);
+          --ok-fg: #6ee7b7;
+          --ok-border: rgba(16, 185, 129, 0.35);
+          --warn-bg: rgba(245, 158, 11, 0.16);
+          --warn-fg: #fcd34d;
+          --warn-border: rgba(245, 158, 11, 0.35);
+          --err-bg: rgba(239, 68, 68, 0.16);
+          --err-fg: #fca5a5;
+          --err-border: rgba(239, 68, 68, 0.35);
+        }
+      }
+
       * {
         box-sizing: border-box;
       }
       body {
-        width: 350px;
+        width: 370px;
         margin: 0;
-        padding: 14px;
+        padding: 13px;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         font-size: 13px;
-        color: #18181b;
-        background: #ffffff;
+        color: var(--fg);
+        background: var(--bg);
       }
       header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 12px;
-        padding-bottom: 10px;
-        border-bottom: 1px solid #e4e4e7;
+        margin-bottom: 10px;
+        padding-bottom: 9px;
+        border-bottom: 1px solid var(--border);
       }
       .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
         font-weight: 700;
         font-size: 14px;
         letter-spacing: -0.01em;
       }
+      .brand-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 999px;
+        background: #10b981;
+      }
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
       .link-btn {
         background: none;
-        border: none;
-        padding: 2px 6px;
-        font-size: 12px;
-        color: #52525b;
+        border: 1px solid transparent;
+        padding: 3px 8px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--fg-muted);
         cursor: pointer;
         border-radius: 6px;
+        text-decoration: none;
       }
       .link-btn:hover {
-        background: #f4f4f5;
-        color: #18181b;
+        background: var(--bg-muted);
+        color: var(--fg);
+      }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        background: var(--bg-muted);
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 3px;
+        margin-bottom: 11px;
+      }
+      .tab-btn {
+        flex: 1;
+        border: none;
+        background: transparent;
+        color: var(--fg-muted);
+        font-size: 12px;
+        font-weight: 600;
+        padding: 6px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .tab-btn.active {
+        background: var(--bg);
+        color: var(--fg);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
       }
       .section {
         display: flex;
         flex-direction: column;
         gap: 8px;
-        margin-bottom: 12px;
+        margin-bottom: 10px;
       }
       .card {
-        border: 1px solid #e4e4e7;
+        border: 1px solid var(--border);
         border-radius: 10px;
         padding: 10px;
-        background: #fafafa;
+        background: var(--bg-card);
+      }
+      .stats-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 11.5px;
+        color: var(--fg-muted);
+        padding: 6px 10px;
+        border-radius: 8px;
+        background: var(--bg-muted);
+        border: 1px solid var(--border);
+      }
+      .stats-strip strong {
+        color: var(--fg);
       }
       label {
         display: block;
         font-size: 11px;
         font-weight: 600;
-        color: #52525b;
+        color: var(--fg-muted);
         margin-bottom: 3px;
       }
-      input {
+      input[type="text"],
+      input[type="url"],
+      input[type="password"],
+      select,
+      textarea {
         width: 100%;
         padding: 7px 9px;
-        border: 1px solid #d4d4d8;
+        border: 1px solid var(--input-border);
         border-radius: 7px;
         font-size: 12.5px;
-        background: #ffffff;
-        color: #18181b;
+        font-family: inherit;
+        background: var(--input-bg);
+        color: var(--fg);
       }
-      input:focus {
-        outline: 2px solid #18181b22;
-        border-color: #18181b;
+      textarea {
+        resize: vertical;
+        min-height: 46px;
+      }
+      input:focus,
+      select:focus,
+      textarea:focus {
+        outline: 2px solid rgba(16, 185, 129, 0.25);
+        border-color: #10b981;
       }
       .row {
         display: flex;
         gap: 6px;
+      }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
       }
       button.primary,
       button.secondary {
@@ -90,19 +209,19 @@
         border: 1px solid transparent;
       }
       button.primary {
-        background: #18181b;
-        color: #ffffff;
+        background: var(--primary-bg);
+        color: var(--primary-fg);
       }
-      button.primary:hover {
-        background: #27272a;
+      button.primary:hover:not(:disabled) {
+        background: var(--primary-hover);
       }
       button.secondary {
-        background: #ffffff;
-        color: #18181b;
-        border-color: #d4d4d8;
+        background: var(--bg);
+        color: var(--fg);
+        border-color: var(--input-border);
       }
-      button.secondary:hover {
-        background: #f4f4f5;
+      button.secondary:hover:not(:disabled) {
+        background: var(--bg-muted);
       }
       button:disabled {
         opacity: 0.55;
@@ -113,46 +232,150 @@
         padding: 8px 10px;
         border-radius: 8px;
         display: none;
+        margin-top: 6px;
       }
       .status.ok {
         display: block;
-        background: #ecfdf5;
-        color: #065f46;
-        border: 1px solid #a7f3d0;
+        background: var(--ok-bg);
+        color: var(--ok-fg);
+        border: 1px solid var(--ok-border);
       }
       .status.err {
         display: block;
-        background: #fef2f2;
-        color: #991b1b;
-        border: 1px solid #fecaca;
+        background: var(--err-bg);
+        color: var(--err-fg);
+        border: 1px solid var(--err-border);
       }
       .status.info {
         display: block;
-        background: #f4f4f5;
-        color: #3f3f46;
-        border: 1px solid #e4e4e7;
+        background: var(--bg-muted);
+        color: var(--fg-muted);
+        border: 1px solid var(--border);
       }
       .hidden {
         display: none !important;
       }
       .pill {
-        display: inline-block;
+        display: inline-flex;
+        align-items: center;
         font-size: 11px;
         font-weight: 600;
         padding: 2px 8px;
         border-radius: 999px;
-        background: #ecfdf5;
-        color: #065f46;
-        border: 1px solid #a7f3d0;
+        background: var(--ok-bg);
+        color: var(--ok-fg);
+        border: 1px solid var(--ok-border);
+      }
+      .pill.warn {
+        background: var(--warn-bg);
+        color: var(--warn-fg);
+        border-color: var(--warn-border);
+      }
+      .pill.neutral {
+        background: var(--bg-muted);
+        color: var(--fg-muted);
+        border-color: var(--border);
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      .copy-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 9px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+      }
+      .copy-meta {
+        min-width: 0;
+        flex: 1;
+      }
+      .copy-label {
+        font-size: 10.5px;
+        font-weight: 600;
+        color: var(--fg-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+      .copy-value {
+        font-size: 12px;
+        color: var(--fg);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .copy-btn {
+        flex: 0 0 auto;
+        padding: 4px 8px;
+        border-radius: 6px;
+        border: 1px solid var(--input-border);
+        background: var(--bg-card);
+        color: var(--fg);
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .copy-btn:hover {
+        background: var(--bg-muted);
+      }
+      .checkbox-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12px;
+        color: var(--fg);
+        cursor: pointer;
+      }
+      .checkbox-row input {
+        width: auto;
+        margin: 0;
+      }
+      .divider {
+        height: 1px;
+        background: var(--border);
+        margin: 2px 0;
+      }
+      .open-link {
+        display: block;
+        text-align: center;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ok-fg);
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        padding-top: 2px;
       }
     </style>
   </head>
   <body>
     <header>
-      <span class="brand">Job Tracker</span>
-      <button id="toggleSettings" class="link-btn" type="button">Settings</button>
+      <span class="brand">
+        <span class="brand-dot"></span>
+        Job Tracker
+      </span>
+      <div class="header-actions">
+        <a id="openDashboardLink" class="link-btn" href="#" target="_blank" rel="noopener noreferrer">
+          Dashboard ↗
+        </a>
+        <button id="toggleSettings" class="link-btn" type="button">Settings</button>
+      </div>
     </header>
 
+    <div class="tabs" role="tablist">
+      <button id="tabJobBtn" class="tab-btn active" type="button" role="tab" aria-selected="true">
+        Current Job
+      </button>
+      <button id="tabCopyBtn" class="tab-btn" type="button" role="tab" aria-selected="false">
+        Quick Copy
+      </button>
+    </div>
+
+    <!-- Settings Panel -->
     <section id="settingsPanel" class="section card hidden">
       <div>
         <label for="appUrl">App URL</label>
@@ -163,9 +386,57 @@
         />
       </div>
       <div>
-        <label for="apiToken">API Token (from Profile → Chrome Extension)</label>
+        <label for="apiToken">API Token (Profile → Chrome Extension)</label>
         <input id="apiToken" type="password" placeholder="jt_ext_..." />
       </div>
+
+      <label class="checkbox-row">
+        <input id="copilotEnabled" type="checkbox" checked />
+        Show floating Copilot pill on job sites
+      </label>
+      <label class="checkbox-row">
+        <input id="autoAttachResume" type="checkbox" checked />
+        Auto-attach saved Resume PDF/DOCX on Autofill
+      </label>
+
+      <div class="divider"></div>
+      <strong style="font-size: 11.5px;">Optional Autofill Answers (stored locally)</strong>
+
+      <div class="grid-2">
+        <div>
+          <label for="workAuth">US Work Auth</label>
+          <select id="workAuth">
+            <option value="">Skip</option>
+            <option value="Yes">Yes</option>
+            <option value="No">No</option>
+          </select>
+        </div>
+        <div>
+          <label for="sponsorship">Need Sponsorship?</label>
+          <select id="sponsorship">
+            <option value="">Skip</option>
+            <option value="No">No</option>
+            <option value="Yes">Yes</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label for="yearsExperience">Years Exp</label>
+          <input id="yearsExperience" type="text" placeholder="e.g. 3" />
+        </div>
+        <div>
+          <label for="desiredSalary">Desired Salary</label>
+          <input id="desiredSalary" type="text" placeholder="e.g. 140000" />
+        </div>
+      </div>
+
+      <div>
+        <label for="portfolioUrl">Portfolio / Website URL</label>
+        <input id="portfolioUrl" type="url" placeholder="https://yoursite.dev" />
+      </div>
+
       <div class="row">
         <button id="saveSettings" class="primary" type="button">
           Save &amp; Connect
@@ -173,41 +444,92 @@
       </div>
     </section>
 
-    <section class="section">
-      <button id="autofillBtn" class="primary" type="button">
-        Autofill Form from Profile
-      </button>
-    </section>
+    <!-- Tab 1: Current Job -->
+    <div id="jobTab">
+      <div id="statsStrip" class="stats-strip hidden" style="margin-bottom: 10px;">
+        <span id="statsText">Pipeline loaded</span>
+        <span id="resumeBadge" class="pill neutral hidden">No resume</span>
+      </div>
 
-    <section class="section card">
-      <div style="display:flex;align-items:center;justify-content:space-between;">
-        <strong style="font-size:12px;">Current Job Page</strong>
-        <span id="trackedBadge" class="pill hidden">In tracker</span>
-      </div>
-      <div>
-        <label for="company">Company</label>
-        <input id="company" type="text" placeholder="Company name" />
-      </div>
-      <div>
-        <label for="role">Role</label>
-        <input id="role" type="text" placeholder="Role title" />
-      </div>
-      <div>
-        <label for="jobUrl">URL</label>
-        <input id="jobUrl" type="url" placeholder="https://..." />
-      </div>
-      <div class="row">
-        <button id="saveWishlistBtn" class="secondary" type="button">
-          Save Wishlist
+      <section class="section">
+        <button id="autofillBtn" class="primary" type="button">
+          Autofill Form + Attach Resume
         </button>
-        <button id="saveAppliedBtn" class="primary" type="button">
-          Log Applied
-        </button>
-      </div>
-    </section>
+      </section>
+
+      <section id="matchCard" class="section card hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <strong style="font-size:12px;">Live Resume Match</strong>
+          <span id="matchScoreBadge" class="pill">0% match</span>
+        </div>
+        <div id="matchedSkillsWrap" class="chips"></div>
+        <div id="missingKeywordsSection" class="hidden">
+          <label style="margin-top:2px;">Mentioned in posting</label>
+          <div id="missingKeywordsWrap" class="chips"></div>
+        </div>
+      </section>
+
+      <section class="section card">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+          <strong style="font-size:12px;">Current Job Page</strong>
+          <span id="trackedBadge" class="pill hidden">In tracker</span>
+        </div>
+        <div>
+          <label for="company">Company</label>
+          <input id="company" type="text" placeholder="Company name" />
+        </div>
+        <div>
+          <label for="role">Role</label>
+          <input id="role" type="text" placeholder="Role title" />
+        </div>
+        <div>
+          <label for="jobUrl">URL</label>
+          <input id="jobUrl" type="url" placeholder="https://..." />
+        </div>
+        <div>
+          <label for="notes">Quick Note (optional)</label>
+          <textarea id="notes" placeholder="Salary range, referral name, recruiter note…"></textarea>
+        </div>
+
+        <div id="unsavedActions" class="row">
+          <button id="saveWishlistBtn" class="secondary" type="button">
+            Save Wishlist
+          </button>
+          <button id="saveAppliedBtn" class="primary" type="button">
+            Log Applied
+          </button>
+        </div>
+
+        <div id="trackedActions" class="hidden" style="display:flex;flex-direction:column;gap:7px;">
+          <div class="row">
+            <select id="trackedStatusSelect">
+              <option value="WISHLIST">WISHLIST</option>
+              <option value="APPLIED">APPLIED</option>
+              <option value="INTERVIEW">INTERVIEW</option>
+              <option value="OFFER">OFFER</option>
+              <option value="REJECTED">REJECTED</option>
+            </select>
+            <button id="updateTrackedBtn" class="primary" type="button" style="flex:0 0 auto;padding:7px 14px;">
+              Update
+            </button>
+          </div>
+          <a id="openTrackedLink" class="open-link" href="#" target="_blank" rel="noopener noreferrer">
+            Open in Job Tracker ↗
+          </a>
+        </div>
+      </section>
+    </div>
+
+    <!-- Tab 2: Quick Copy -->
+    <div id="copyTab" class="hidden">
+      <section class="section">
+        <div id="copyList" class="section" style="margin-bottom:0;"></div>
+      </section>
+    </div>
 
     <div id="statusBox" class="status"></div>
 
+    <script src="shared.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

@@ -1,12 +1,51 @@
 {
   "manifest_version": 3,
-  "name": "Job Tracker — Save & Autofill",
-  "version": "1.0.0",
-  "description": "1-click save job postings and autofill application forms from your Job Tracker profile.",
+  "name": "Job Tracker — Save, Match & Autofill",
+  "version": "2.0.0",
+  "description": "Live resume match scoring, 1-click iframe-aware autofill + resume attach, and job saving across LinkedIn, Indeed, ZipRecruiter, Greenhouse, Lever, Ashby, and Workday.",
   "permissions": ["activeTab", "scripting", "storage"],
-  "host_permissions": ["https://*/*", "http://localhost/*"],
+  "host_permissions": [
+    "https://*/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_title": "Job Tracker",
-    "default_popup": "popup.html"
-  }
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.linkedin.com/jobs/*",
+        "https://linkedin.com/jobs/*",
+        "https://*.indeed.com/*",
+        "https://www.ziprecruiter.com/*",
+        "https://www.glassdoor.com/Job/*",
+        "https://www.glassdoor.com/job-listing/*",
+        "https://*.greenhouse.io/*",
+        "https://jobs.lever.co/*",
+        "https://jobs.ashbyhq.com/*",
+        "https://*.myworkdayjobs.com/*",
+        "https://jobs.smartrecruiters.com/*",
+        "https://*.icims.com/*",
+        "https://wellfound.com/jobs*",
+        "https://builtin.com/job/*"
+      ],
+      "js": ["shared.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
 }

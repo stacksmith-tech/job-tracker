@@ -1,9 +1,13 @@
+import { ApplicationStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
 import {
   authenticateApiToken,
   extensionCorsHeaders,
 } from "@/lib/api-token";
-import { createApplicationRecord } from "@/lib/applications-store";
+import {
+  createApplicationRecord,
+  updateApplicationStatusRecord,
+} from "@/lib/applications-store";
 import { prisma } from "@/lib/db";
 import {
   normalizeCompanyRoleKey,
@@ -11,6 +15,18 @@ import {
 } from "@/lib/job-matcher";
 
 export const dynamic = "force-dynamic";
+
+const ALLOWED_STATUSES = new Set<string>(Object.values(ApplicationStatus));
+
+function parseStatus(
+  value: unknown,
+  fallback: ApplicationStatus = "WISHLIST"
+): ApplicationStatus {
+  if (typeof value === "string" && ALLOWED_STATUSES.has(value)) {
+    return value as ApplicationStatus;
+  }
+  return fallback;
+}
 
 export async function OPTIONS(request: Request) {
   return new NextResponse(null, {
@@ -31,19 +47,43 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const targetUrl = normalizeUrlKey(searchParams.get("url"));
-  if (!targetUrl) {
+  const company = searchParams.get("company")?.trim() ?? "";
+  const role = searchParams.get("role")?.trim() ?? "";
+  const targetPair =
+    company && role ? normalizeCompanyRoleKey(company, role) : "";
+
+  if (!targetUrl && !targetPair) {
     return NextResponse.json({ tracked: false }, { status: 200, headers });
   }
 
   const apps = await prisma.application.findMany({
     where: { userId, archivedAt: null },
-    select: { id: true, url: true, status: true },
+    select: {
+      id: true,
+      company: true,
+      role: true,
+      url: true,
+      status: true,
+      notes: true,
+    },
   });
-  const found = apps.find((app) => normalizeUrlKey(app.url) === targetUrl);
+
+  const found = apps.find((app) => {
+    if (targetUrl && normalizeUrlKey(app.url) === targetUrl) return true;
+    if (targetPair && normalizeCompanyRoleKey(app.company, app.role) === targetPair) {
+      return true;
+    }
+    return false;
+  });
 
   return NextResponse.json(
     found
-      ? { tracked: true, applicationId: found.id, status: found.status }
+      ? {
+          tracked: true,
+          applicationId: found.id,
+          status: found.status,
+          notes: found.notes ?? "",
+        }
       : { tracked: false },
     { status: 200, headers }
   );
@@ -79,7 +119,8 @@ export async function POST(request: Request) {
     typeof body.notes === "string" && body.notes.trim()
       ? body.notes.trim().slice(0, 2000)
       : null;
-  const status = body.status === "APPLIED" ? "APPLIED" : "WISHLIST";
+  const status = parseStatus(body.status, "WISHLIST");
+  const updateIfExists = body.updateIfExists === true;
 
   if (!company || !role) {
     return NextResponse.json(
@@ -93,7 +134,7 @@ export async function POST(request: Request) {
 
   const existing = await prisma.application.findMany({
     where: { userId, archivedAt: null },
-    select: { id: true, company: true, role: true, url: true, status: true },
+    select: { id: true, company: true, role: true, url: true, status: true, notes: true },
   });
 
   const duplicate = existing.find((row) => {
@@ -104,6 +145,28 @@ export async function POST(request: Request) {
   });
 
   if (duplicate) {
+    if (updateIfExists) {
+      if (duplicate.status !== status) {
+        await updateApplicationStatusRecord(userId, duplicate.id, status);
+      }
+      if (notes !== null && notes !== duplicate.notes) {
+        await prisma.application.update({
+          where: { id: duplicate.id },
+          data: { notes },
+        });
+      }
+      return NextResponse.json(
+        {
+          ok: true,
+          id: duplicate.id,
+          status,
+          alreadyExists: true,
+          updated: true,
+        },
+        { status: 200, headers }
+      );
+    }
+
     return NextResponse.json(
       {
         ok: true,
@@ -132,5 +195,71 @@ export async function POST(request: Request) {
       alreadyExists: false,
     },
     { status: 201, headers }
+  );
+}
+
+export async function PATCH(request: Request) {
+  const headers = extensionCorsHeaders(request);
+  const userId = await authenticateApiToken(request);
+  if (!userId) {
+    return NextResponse.json(
+      { error: "Invalid or missing API token." },
+      { status: 401, headers }
+    );
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON payload." },
+      { status: 400, headers }
+    );
+  }
+
+  const id = typeof body.id === "string" ? body.id.trim() : "";
+  if (!id) {
+    return NextResponse.json(
+      { error: "Application id is required." },
+      { status: 400, headers }
+    );
+  }
+
+  const existing = await prisma.application.findFirst({
+    where: { id, userId, archivedAt: null },
+    select: { id: true, status: true, notes: true },
+  });
+  if (!existing) {
+    return NextResponse.json(
+      { error: "Application not found." },
+      { status: 404, headers }
+    );
+  }
+
+  let nextStatus = existing.status;
+  if (typeof body.status === "string" && ALLOWED_STATUSES.has(body.status)) {
+    nextStatus = body.status as ApplicationStatus;
+    await updateApplicationStatusRecord(userId, existing.id, nextStatus);
+  }
+
+  let nextNotes = existing.notes ?? "";
+  if (typeof body.notes === "string") {
+    const trimmed = body.notes.trim().slice(0, 2000);
+    await prisma.application.update({
+      where: { id: existing.id },
+      data: { notes: trimmed || null },
+    });
+    nextNotes = trimmed;
+  }
+
+  return NextResponse.json(
+    {
+      ok: true,
+      id: existing.id,
+      status: nextStatus,
+      notes: nextNotes,
+    },
+    { status: 200, headers }
   );
 }

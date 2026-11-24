@@ -7,8 +7,13 @@ import {
   addWatchedCompany,
   removeWatchedCompany,
 } from "@/app/actions/watchlist";
-import { GET as getExtApps, POST as postExtApps } from "@/app/api/extension/applications/route";
+import {
+  GET as getExtApps,
+  PATCH as patchExtApps,
+  POST as postExtApps,
+} from "@/app/api/extension/applications/route";
 import { GET as getExtProfile } from "@/app/api/extension/profile/route";
+import { GET as getExtResume } from "@/app/api/extension/resume/route";
 import { authenticateApiToken } from "@/lib/api-token";
 import { prisma } from "@/lib/db";
 import {
@@ -165,7 +170,7 @@ describe("chrome extension API tokens & endpoints", () => {
     expect(postJson.ok).toBe(true);
     expect(postJson.alreadyExists).toBe(false);
 
-    // Check tracked via extension GET
+    // Check tracked via extension GET (both URL and company+role fallback)
     const checkRes = await getExtApps(
       new Request(
         "http://localhost:3000/api/extension/applications?url=https://boards.greenhouse.io/figma/jobs/999",
@@ -175,6 +180,53 @@ describe("chrome extension API tokens & endpoints", () => {
     const checkJson = (await checkRes.json()) as { tracked: boolean; status: string };
     expect(checkJson.tracked).toBe(true);
     expect(checkJson.status).toBe("APPLIED");
+
+    const checkPairRes = await getExtApps(
+      new Request(
+        "http://localhost:3000/api/extension/applications?company=Figma&role=Product+Engineer",
+        { headers: authHeaders }
+      )
+    );
+    const checkPairJson = (await checkPairRes.json()) as {
+      tracked: boolean;
+      applicationId: string;
+    };
+    expect(checkPairJson.tracked).toBe(true);
+    expect(checkPairJson.applicationId).toBe(postJson.id);
+
+    // Update status & notes via extension PATCH
+    const patchRes = await patchExtApps(
+      new Request("http://localhost:3000/api/extension/applications", {
+        method: "PATCH",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: postJson.id,
+          status: "INTERVIEW",
+          notes: "Recruiter screen scheduled",
+        }),
+      })
+    );
+    expect(patchRes.status).toBe(200);
+    const patchJson = (await patchRes.json()) as {
+      ok: boolean;
+      status: string;
+      notes: string;
+    };
+    expect(patchJson.ok).toBe(true);
+    expect(patchJson.status).toBe("INTERVIEW");
+    expect(patchJson.notes).toBe("Recruiter screen scheduled");
+
+    // Extension resume endpoint returns 401 without token and 404 when no resume uploaded
+    const unauthResume = await getExtResume(
+      new Request("http://localhost:3000/api/extension/resume")
+    );
+    expect(unauthResume.status).toBe(401);
+    const missingResume = await getExtResume(
+      new Request("http://localhost:3000/api/extension/resume", {
+        headers: authHeaders,
+      })
+    );
+    expect(missingResume.status).toBe(404);
 
     // User B cannot revoke User A's token
     mockUserId.mockImplementation(async () => USER_B);

@@ -1,18 +1,19 @@
-# Job Tracker Companion Chrome Extension
+# Job Tracker Companion Chrome Extension (v2.0)
 
-1-click **Save to Wishlist / Log Applied** and **Autofill Form from Profile** directly inside Chrome.
+Live **Resume Match %**, **Floating On-Page Copilot**, **1-Click Iframe-Aware Autofill + Resume Auto-Attach**, **Quick Copy**, and **Save / Status Updates** directly inside Chrome.
 
-## Install locally (Manifest V3)
+## Install or Update locally (Manifest V3)
 
 1. Open `chrome://extensions` in Chrome.
 2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and select this `extension/` folder.
+3. First-time install: click **Load unpacked** and select this `extension/` folder.
+   - Updating from v1: click the **Reload (↻)** button on the Job Tracker extension card.
 4. In Job Tracker, open **Profile** (`/settings/profile`) → **Chrome Extension & API tokens** → click **Generate extension token** and copy it.
-5. Click the **Job Tracker** extension icon in Chrome, paste your App URL (e.g. `https://job-tracker-kappa-orpin.vercel.app` or `http://localhost:3000`) and your API token, then click **Save & Connect**.
+5. Click the **Job Tracker** icon in Chrome → **Settings**, confirm your App URL (`https://job-tracker-kappa-orpin.vercel.app` or `http://localhost:3000`), paste your token, optionally set Work Auth / Sponsorship / Portfolio answers, and click **Save & Connect**.
 
-## Usage
+## What's Included in v2.0
 
-- Open any Greenhouse, Lever, Ashby, Workday, or company job posting.
-- Click the extension icon:
-  - **Autofill Form from Profile** fills name, email, phone, location, LinkedIn, GitHub, and headline fields.
-  - **Save Wishlist** or **Log Applied** saves the posting straight into your Job Tracker (with automatic 7-day follow-up scheduling in Radar when logged as Applied).
+- **Floating Copilot Pill + Live Resume Match %**: Appears cleanly in the bottom-right corner on **LinkedIn Jobs, Indeed, ZipRecruiter, Glassdoor, Greenhouse, Lever, Ashby, Workday, SmartRecruiters, iCIMS, Wellfound, and BuiltIn**. Scores the active posting against your resume skills, highlights matched skills and JD keywords, and updates live as you click between jobs in LinkedIn/Indeed split panes.
+- **1-Click Autofill + Resume Auto-Attach**: Fills name, email, phone, city/state/location, LinkedIn, GitHub, portfolio, headline, summary, `<select>` dropdowns, and work auth/sponsorship radios across **both main pages and embedded Greenhouse/Lever/Ashby iframes** — and automatically attaches your saved PDF/DOCX resume into `<input type="file">`.
+- **Save, Add Notes & Update Status**: Save as `WISHLIST` or `APPLIED`, attach a quick note, update already-tracked roles (`WISHLIST` → `APPLIED` → `INTERVIEW` → `OFFER`), and jump straight into `/applications/[id]`.
+- **Quick Copy Tab + Dark Mode**: 1-click copy chips for every profile field on stubborn portals like Workday, with automatic Light/Dark mode matching Chrome.
