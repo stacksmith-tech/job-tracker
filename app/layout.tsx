@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AppHeader, AppHeaderFallback } from "@/components/app-header";
+import { ToastProvider } from "@/components/toast-provider";
 import { THEME_COOKIE_NAME } from "@/lib/session-token";
 import "./globals.css";
 
@@ -32,10 +33,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} ${geistMono.variable} ${isDark ? "dark " : ""}h-full antialiased`}
     >
       <body className="flex min-h-full flex-col bg-background text-foreground">
-        <Suspense fallback={<AppHeaderFallback />}>
-          <AppHeader />
-        </Suspense>
-        <div className="flex flex-1 flex-col">{children}</div>
+        <ToastProvider>
+          <Suspense fallback={<AppHeaderFallback />}>
+            <AppHeader />
+          </Suspense>
+          <div className="flex flex-1 flex-col">{children}</div>
+        </ToastProvider>
       </body>
     </html>
   );

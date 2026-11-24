@@ -1,26 +1,25 @@
 import Link from "next/link";
-import { ArchiveApplicationButton } from "@/components/archive-application-button";
-import { BoardColumns } from "@/components/board-columns";
-import { BoardStatusButtons } from "@/components/board-status-buttons";
-import { DeleteApplicationButton } from "@/components/delete-application-button";
+import { DatabaseUnavailable } from "@/components/database-unavailable";
 import { ImportCsvForm } from "@/components/import-csv-form";
-import { RestoreApplicationButton } from "@/components/restore-application-button";
-import { VisitLink } from "@/components/visit-link";
-import { Badge } from "@/components/ui/badge";
+import {
+  InteractiveBoard,
+  type BoardCardData,
+} from "@/components/interactive-board";
 import { buttonVariants } from "@/components/ui/button";
 import {
-  APPLICATION_STATUSES,
+  applicationsHref,
+  parseApplicationListQuery,
+} from "@/lib/application-query";
+import {
   formatApplicationDate,
-  statusBadgeClass,
-  statusLabel,
-  statusVariant,
+  toDateInputValue,
 } from "@/lib/application-status";
-import { applicationsHref, parseApplicationListQuery } from "@/lib/application-query";
 import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
-import { evaluateApplicationRadar } from "@/lib/pipeline-radar";
-import { DatabaseUnavailable } from "@/components/database-unavailable";
-import type { Application, ApplicationStatus } from "@prisma/client";
+import {
+  buildFollowUpDraft,
+  evaluateApplicationRadar,
+} from "@/lib/pipeline-radar";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +30,7 @@ export default async function ApplicationsBoardPage({
 }) {
   const userId = await requireUserId();
   const { archived } = parseApplicationListQuery(await searchParams);
+
   const loaded = await runDb((db) =>
     Promise.all([
       db.application.findMany({
@@ -38,151 +38,89 @@ export default async function ApplicationsBoardPage({
           userId,
           archivedAt: archived ? { not: null } : null,
         },
+        include: {
+          timelineNotes: {
+            orderBy: { createdAt: "desc" },
+            take: 15,
+            select: { id: true, body: true, createdAt: true },
+          },
+        },
         orderBy: { updatedAt: "desc" },
       }),
       db.application.count({ where: { userId, archivedAt: { not: null } } }),
       db.application.count({ where: { userId, archivedAt: null } }),
+      db.profile.findUnique({
+        where: { userId },
+        select: {
+          fullName: true,
+          email: true,
+          phone: true,
+          linkedinUrl: true,
+          githubUrl: true,
+        },
+      }),
     ])
   );
+
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const [applications, archivedCount, activeCount] = loaded.data;
 
-  const grouped = Object.fromEntries(
-    APPLICATION_STATUSES.map((status) => [
-      status,
-      applications.filter((application) => application.status === status),
-    ])
-  ) as Record<ApplicationStatus, Application[]>;
+  const [applications, archivedCount, activeCount, profile] = loaded.data;
+  const now = new Date();
 
-  const columnSlots = APPLICATION_STATUSES.map((status) => ({
-    status,
-    label: statusLabel(status),
-    count: grouped[status].length,
-    column: (
-      <section className="flex min-h-[16rem] flex-col rounded-xl border bg-muted/30 xl:min-h-[24rem]">
-        <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
-          <h2 className="text-sm font-medium">
-            {statusLabel(status)} ({grouped[status].length})
-          </h2>
-          <Badge
-            variant={statusVariant(status)}
-            className={statusBadgeClass(status)}
-          >
-            {statusLabel(status)}
-          </Badge>
-        </header>
-        <div className="flex flex-1 flex-col gap-2 p-3">
-          {grouped[status].length === 0 ? (
-            <p className="rounded-lg border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
-              No {statusLabel(status).toLowerCase()} applications
-            </p>
-          ) : (
-            grouped[status].map((application) => {
-              const radar = archived
-                ? null
-                : evaluateApplicationRadar(application);
-              return (
-                <article
-                  key={application.id}
-                  className="rounded-lg border bg-background p-3 shadow-sm"
-                >
-                  <p
-                    className="truncate font-semibold leading-snug"
-                    title={application.company}
-                  >
-                    {application.company}
-                  </p>
-                  <p
-                    className="truncate text-sm text-muted-foreground"
-                    title={application.role}
-                  >
-                    {application.role}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatApplicationDate(
-                      application.appliedAt,
-                      application.createdAt
-                    )}
-                  </p>
-                  {radar &&
-                  (radar.urgency === "overdue" ||
-                    radar.urgency === "due_soon") ? (
-                    <div className="mt-2">
-                      <Link href="/applications/radar">
-                        <Badge
-                          variant="outline"
-                          className={
-                            radar.isGhosted
-                              ? "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
-                              : radar.urgency === "overdue"
-                                ? "border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                                : "border-sky-500/35 bg-sky-500/15 text-sky-800 dark:text-sky-300"
-                          }
-                        >
-                          {radar.isGhosted
-                            ? `Ghosted? · ${radar.daysSinceTouch}d`
-                            : radar.urgency === "overdue"
-                              ? "Follow up due"
-                              : "Follow up soon"}
-                        </Badge>
-                      </Link>
-                    </div>
-                  ) : radar?.nextFollowUpAt ? (
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      Check-in{" "}
-                      {radar.nextFollowUpAt.toLocaleDateString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                      })}
-                    </p>
-                  ) : null}
-                  {archived ? (
-                    <Badge variant="outline" className="mt-2">
-                      Archived
-                    </Badge>
-                  ) : null}
-                  <div className="mt-3 flex flex-wrap items-center gap-1">
-                    <VisitLink url={application.url} size="xs" />
-                    <Link
-                      href={`/applications/${application.id}`}
-                      className={buttonVariants({
-                        variant: "outline",
-                        size: "xs",
-                      })}
-                    >
-                      Edit
-                    </Link>
-                    {archived ? (
-                      <RestoreApplicationButton id={application.id} size="xs" />
-                    ) : (
-                      <ArchiveApplicationButton
-                        id={application.id}
-                        company={application.company}
-                        size="xs"
-                      />
-                    )}
-                    <DeleteApplicationButton
-                      id={application.id}
-                      company={application.company}
-                      size="xs"
-                    />
-                  </div>
-                  <div className="mt-2">
-                    <BoardStatusButtons
-                      id={application.id}
-                      status={application.status}
-                    />
-                  </div>
-                </article>
-              );
-            })
-          )}
-        </div>
-      </section>
-    ),
-  }));
+  const cards: BoardCardData[] = applications.map((application) => {
+    const radarEval =
+      !archived && application.status !== "REJECTED"
+        ? evaluateApplicationRadar(application, now)
+        : null;
+
+    const nextFollowUp =
+      application.followUpAt ?? radarEval?.nextFollowUpAt ?? null;
+
+    return {
+      id: application.id,
+      company: application.company,
+      role: application.role,
+      url: application.url,
+      status: application.status,
+      dateLabel: formatApplicationDate(
+        application.appliedAt,
+        application.createdAt
+      ),
+      archived,
+      radar: radarEval
+        ? {
+            id: application.id,
+            company: application.company,
+            role: application.role,
+            url: application.url,
+            status: application.status,
+            urgency: radarEval.urgency,
+            isGhosted: radarEval.isGhosted,
+            reason: radarEval.reason,
+            daysSinceTouch: radarEval.daysSinceTouch,
+            followUpDateValue: toDateInputValue(nextFollowUp),
+            nextFollowUpLabel:
+              nextFollowUp?.toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+              }) ?? null,
+            lastFollowedUpLabel:
+              application.lastFollowedUpAt?.toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+              }) ?? null,
+            draft: buildFollowUpDraft(application, profile),
+          }
+        : null,
+      notes: application.timelineNotes.map((note) => ({
+        id: note.id,
+        body: note.body,
+        createdAt: note.createdAt.toISOString(),
+      })),
+    };
+  });
 
   return (
     <main className="mx-auto flex w-full max-w-[90rem] flex-1 flex-col gap-4 px-4 pt-4 pb-24 sm:gap-6 sm:px-6 sm:pt-6 lg:pb-8">
@@ -194,7 +132,7 @@ export default async function ApplicationsBoardPage({
           <p className="text-xs text-muted-foreground sm:text-sm">
             {archived
               ? "Archived cards only. Restore to put them back on the active board."
-              : "Move cards between statuses. Tap a stage tab on smaller screens."}
+              : "Drag cards between stages or click any card to open quick notes & follow-up drafts."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -211,14 +149,6 @@ export default async function ApplicationsBoardPage({
             </Link>
           ) : null}
           <ImportCsvForm />
-          <span className="hidden lg:inline-flex">
-            <Link
-              href="/applications/new"
-              className={buttonVariants({ size: "sm" })}
-            >
-              Add application
-            </Link>
-          </span>
         </div>
       </div>
 
@@ -246,7 +176,7 @@ export default async function ApplicationsBoardPage({
           )}
         </div>
       ) : (
-        <BoardColumns columns={columnSlots} />
+        <InteractiveBoard initialItems={cards} archived={archived} />
       )}
     </main>
   );

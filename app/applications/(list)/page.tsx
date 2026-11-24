@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ApplicationFilters } from "@/components/application-filters";
 import { ArchiveApplicationButton } from "@/components/archive-application-button";
+import { CompanyAvatar } from "@/components/company-avatar";
 import { DeleteApplicationButton } from "@/components/delete-application-button";
 import { ImportCsvForm } from "@/components/import-csv-form";
 import { RestoreApplicationButton } from "@/components/restore-application-button";
@@ -195,16 +196,22 @@ export default async function ApplicationsPage({
                       className="flex flex-col gap-2 rounded-lg border bg-background p-3"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <Link
-                            href={`/applications/${application.id}`}
-                            className="block truncate font-semibold leading-snug hover:underline"
-                          >
-                            {application.company}
-                          </Link>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {application.role}
-                          </p>
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <CompanyAvatar
+                            company={application.company}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <Link
+                              href={`/applications/${application.id}`}
+                              className="block truncate font-semibold leading-snug hover:underline"
+                            >
+                              {application.company}
+                            </Link>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {application.role}
+                            </p>
+                          </div>
                         </div>
                         <span className="shrink-0 text-[11px] text-muted-foreground">
                           {formatApplicationDate(
@@ -286,13 +293,20 @@ export default async function ApplicationsPage({
                   <TableBody>
                     {applications.map((application) => (
                       <TableRow key={application.id}>
-                        <TableCell className="max-w-[12rem] font-semibold">
-                          <span
-                            className="block truncate"
+                        <TableCell className="max-w-[14rem] font-semibold">
+                          <Link
+                            href={`/applications/${application.id}`}
+                            className="flex items-center gap-2.5 hover:underline"
                             title={application.company}
                           >
-                            {application.company}
-                          </span>
+                            <CompanyAvatar
+                              company={application.company}
+                              size="sm"
+                            />
+                            <span className="block truncate">
+                              {application.company}
+                            </span>
+                          </Link>
                         </TableCell>
                         <TableCell className="max-w-[14rem] text-muted-foreground">
                           <span

@@ -21,6 +21,8 @@ import {
   addWatchedCompany,
   removeWatchedCompany,
 } from "@/app/actions/watchlist";
+import { CompanyAvatar } from "@/components/company-avatar";
+import { useToast } from "@/components/toast-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -74,6 +76,7 @@ function JobResultCard({
   );
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const toast = useToast();
 
   function handleSave(status: "WISHLIST" | "APPLIED", openPosting: boolean) {
     setError(null);
@@ -93,10 +96,18 @@ function JobResultCard({
       });
       if (!result.ok) {
         setError(result.error);
+        toast.error(result.error);
         return;
       }
       setSavedId(result.id);
       setSavedStatus(status);
+      toast.success(
+        result.alreadyExists
+          ? `${job.company} is already in your tracker`
+          : status === "APPLIED"
+            ? `Logged ${job.company} as Applied`
+            : `Saved ${job.company} to Wishlist`
+      );
     });
   }
 
@@ -107,38 +118,41 @@ function JobResultCard({
     .slice(0, 4);
 
   return (
-    <article className="flex flex-col gap-2.5 rounded-xl border bg-card p-3 shadow-xs sm:gap-3 sm:p-4">
+    <article className="animate-card-enter flex flex-col gap-2.5 rounded-xl border bg-card p-3 shadow-xs transition-all hover:border-foreground/20 hover:shadow-sm sm:gap-3 sm:p-4">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-semibold tracking-tight">
-              {job.role}
-            </h3>
-            {hasProfileCriteria ? (
-              <Badge
-                variant="outline"
-                className={matchBadgeClass(job.matchScore)}
-              >
-                <Sparkles className="mr-1 size-3" />
-                {job.matchScore}% match
-              </Badge>
-            ) : null}
-            <Badge variant="outline">{SOURCE_LABELS[job.source]}</Badge>
-          </div>
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <CompanyAvatar company={job.company} />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-semibold tracking-tight">
+                {job.role}
+              </h3>
+              {hasProfileCriteria ? (
+                <Badge
+                  variant="outline"
+                  className={matchBadgeClass(job.matchScore)}
+                >
+                  <Sparkles className="mr-1 size-3" />
+                  {job.matchScore}% match
+                </Badge>
+              ) : null}
+              <Badge variant="outline">{SOURCE_LABELS[job.source]}</Badge>
+            </div>
 
-          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1 font-medium text-foreground">
-              <Building2 className="size-3.5 text-muted-foreground" />
-              {job.company}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <MapPin className="size-3.5" />
-              {job.location}
-            </span>
-            {job.salary ? (
-              <span className="font-medium text-foreground">{job.salary}</span>
-            ) : null}
-            {age ? <span>{age}</span> : null}
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                <Building2 className="size-3.5 text-muted-foreground" />
+                {job.company}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="size-3.5" />
+                {job.location}
+              </span>
+              {job.salary ? (
+                <span className="font-medium text-foreground">{job.salary}</span>
+              ) : null}
+              {age ? <span>{age}</span> : null}
+            </div>
           </div>
         </div>
 

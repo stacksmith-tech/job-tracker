@@ -180,7 +180,7 @@ export function AppNav({
               {desktopMenuOpen ? (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-60 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5"
+                  className="absolute right-0 mt-2 w-60 origin-top-right rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 animate-in fade-in zoom-in-95 duration-150"
                 >
                   <div className="border-b px-2.5 py-2">
                     <p className="truncate text-sm font-medium">
@@ -297,7 +297,7 @@ export function AppNav({
 
         {/* Mobile & tablet profile dropdown drawer */}
         {mobileMenuOpen ? (
-          <div className="border-t bg-background px-4 py-3 lg:hidden">
+          <div className="border-t bg-background px-4 py-3 animate-in fade-in slide-in-from-top-1 duration-150 lg:hidden">
             <div className="mx-auto flex max-w-6xl flex-col gap-2">
               <div className="flex items-center gap-2.5 rounded-lg border bg-muted/40 px-3 py-2">
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">

@@ -19,6 +19,8 @@ import {
   updateFollowUpDate,
 } from "@/app/actions/radar";
 import { ArchiveApplicationButton } from "@/components/archive-application-button";
+import { CompanyAvatar } from "@/components/company-avatar";
+import { useToast } from "@/components/toast-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -101,6 +103,7 @@ export function RadarCard({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const toast = useToast();
 
   if (lastSyncedDate !== item.followUpDateValue) {
     setLastSyncedDate(item.followUpDateValue);
@@ -112,6 +115,7 @@ export function RadarCard({
     try {
       await navigator.clipboard.writeText(fullText);
       setCopied(true);
+      toast.success("Follow-up email copied to clipboard");
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setError("Could not copy to clipboard.");
@@ -123,6 +127,7 @@ export function RadarCard({
     startTransition(async () => {
       try {
         await markFollowedUp(item.id);
+        toast.success(`Logged follow-up for ${item.company}`);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not update.");
       }
@@ -134,6 +139,7 @@ export function RadarCard({
     startTransition(async () => {
       try {
         await snoozeFollowUp(item.id, days);
+        toast.show(`Snoozed ${item.company} by ${days} days`);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not snooze.");
       }
@@ -145,6 +151,7 @@ export function RadarCard({
     startTransition(async () => {
       try {
         await updateFollowUpDate(item.id, formData);
+        toast.success("Check-in date updated");
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not save date.");
       }
@@ -154,9 +161,11 @@ export function RadarCard({
   const mailtoHref = buildMailtoHref({ subject, body });
 
   return (
-    <article className="flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-xs sm:p-4">
+    <article className="animate-card-enter flex flex-col gap-3 rounded-xl border bg-card p-3 shadow-xs transition-colors hover:border-foreground/15 sm:p-4">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          {!compact ? <CompanyAvatar company={item.company} /> : null}
+          <div className="min-w-0 flex-1">
           {!compact ? (
             <div className="flex flex-wrap items-center gap-2">
               <Link
@@ -204,6 +213,7 @@ export function RadarCard({
             {item.lastFollowedUpLabel ? (
               <span>Last followed up: {item.lastFollowedUpLabel}</span>
             ) : null}
+          </div>
           </div>
         </div>
 
@@ -255,7 +265,7 @@ export function RadarCard({
       ) : null}
 
       {expanded ? (
-        <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3.5">
+        <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3.5 animate-in fade-in slide-in-from-top-1 duration-200">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-medium text-muted-foreground">
               Auto-generated follow-up email (personalized from your Profile)
