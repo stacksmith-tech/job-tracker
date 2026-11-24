@@ -36,14 +36,14 @@ const FEATURES = [
     accent: "text-emerald-600 bg-emerald-500/10 border-emerald-500/20 dark:text-emerald-300",
     title: "Live Discover & Watchlists",
     description:
-      "Pulls roles from Remotive, Arbeitnow, and your watched Greenhouse, Lever, and Ashby boards ranked by your skills.",
+      "Pulls US & remote roles from US Tech Hubs, Jobicy, Himalayas, Remotive, and your watched Greenhouse, Lever, and Ashby boards.",
   },
   {
     icon: Wand2,
     accent: "text-sky-600 bg-sky-500/10 border-sky-500/20 dark:text-sky-300",
-    title: "URL Auto-Import & Chrome Autofill",
+    title: "URL Auto-Import & Chrome Copilot",
     description:
-      "Parse your PDF/DOCX resume locally without paid AI, paste any job URL to auto-fill, or autofill forms from Chrome.",
+      "Parse your PDF/DOCX resume without paid AI, paste any job URL to auto-fill, or autofill & attach resumes from Chrome.",
   },
 ];
 

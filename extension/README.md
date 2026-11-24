@@ -9,7 +9,7 @@ Live **Resume Match %**, **Floating On-Page Copilot**, **1-Click Iframe-Aware Au
 3. First-time install: click **Load unpacked** and select this `extension/` folder.
    - Updating from v1: click the **Reload (↻)** button on the Job Tracker extension card.
 4. In Job Tracker, open **Profile** (`/settings/profile`) → **Chrome Extension & API tokens** → click **Generate extension token** and copy it.
-5. Click the **Job Tracker** icon in Chrome → **Settings**, confirm your App URL (`https://job-tracker-kappa-orpin.vercel.app` or `http://localhost:3000`), paste your token, optionally set Work Auth / Sponsorship / Portfolio answers, and click **Save & Connect**.
+5. Click the **Job Tracker** icon in Chrome → **Settings**, confirm your App URL (`https://job-tracker-kappa-orpin.vercel.app`), paste your token, optionally set Work Auth / Sponsorship / Portfolio answers, and click **Save & Connect**.
 
 ## What's Included in v2.0
 

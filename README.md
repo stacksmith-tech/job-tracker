@@ -1,126 +1,73 @@
-# Job Application Tracker
+# Job Tracker
 
-A local-first tracker for the job hunt: list + Kanban board, CSV round-trip, resume files, and a profile parsed from that resume **without an LLM**.
+A full-stack job search workspace built with Next.js 16, Prisma, and PostgreSQL: interactive Kanban board, live US job discovery ranked against your resume, follow-up radar, paste-URL auto-import, and a companion Chrome extension.
 
-**Live demo:** [job-tracker-kappa-orpin.vercel.app](https://job-tracker-kappa-orpin.vercel.app) (sign-in required)
-
-The GitHub repo is **private**. The demo is public; create an account or sign in to get in.
-
-## Screenshots
-
-Seed data (`SeedCo-*`), not a real pipeline.
-
-**List** — search, status filter, Visit / Edit / Archive:
-
-![Applications list](docs/list.png)
-
-**Board** — columns by status, move arrows follow the board left-to-right:
-
-![Kanban board](docs/board.png)
-
-**Application detail** — notes timeline (newest first), then edit / archive:
-
-![Application notes timeline](docs/detail.png)
-
-**Profile** — parse PDF/DOCX locally, confirm before save:
-
-![Profile from resume](docs/profile.png)
+**Live app:** [job-tracker-kappa-orpin.vercel.app](https://job-tracker-kappa-orpin.vercel.app)
 
 ## Features
 
-- Custom email + password sign in / sign up / sign out backed by Postgres (`scrypt` password hashing + HTTP-only DB session cookies)
-- Applications scoped to the signed-in `userId` (nobody else sees your rows)
-- Create, list, board, edit, delete (delete is permanent)
-- **Visit** opens the job URL in a new tab
-- Status pipeline: Wishlist → Applied → Interview → Offer, plus Rejected
-- Board move buttons; arrows match column order (Wishlist all `→`, Rejected all `←`)
-- **Archive** / **Restore** — default list and board hide archived rows; `?archived=1` is archived-only
-- **Notes timeline** on `/applications/[id]` (add / delete). The old single `notes` field is copied into the timeline once on first open
-- **CSV** export + import (same columns). Export is **active rows only**. Import upserts by `id` for the signed-in user
-- **Resume** (`/settings/resume`) — one PDF or `.docx` per user, 5 MB, stored on Vercel Blob in production
-- **Profile** (`/settings/profile`) — **Parse from resume** uses local heuristics (no OpenAI / no paid AI). Confirm, then save
-- Vitest isolation tests (mocked auth + real auth unit tests, real Postgres `job_tracker_test`)
-- Local seed script (`SeedCo-*` apps for your local account)
+### Pipeline & Workspace
+- **List & Drag-and-Drop Kanban Board** (`/applications`, `/applications/board`) — Track roles across `Wishlist → Applied → Interview → Offer` (plus `Rejected`), drag cards directly between stages, inspect details in a slide-over drawer, and celebrate new offers with confetti.
+- **Weekly Momentum & Goal Bar** — Live progress bar tracking weekly applications against your target goal, active streak, and reply/interview conversion stats.
+- **Notes Timeline & Archiving** (`/applications/[id]`) — Timestamped interview notes per application, plus Archive/Restore views to keep your active board focused.
+- **CSV Round-Trip** — Export active applications and re-import with safe per-user upsert semantics and template download.
+- **Paste-URL Auto-Import** (`/applications/new`) — Paste any Greenhouse, Lever, Ashby, or career page link to auto-fill company, role, location, and notes via JSON-LD / OpenGraph parsing.
 
-Not in this repo: LLM matching, OCR for scanned PDFs, cover letters, email reminders, @mentions on notes.
+### Discovery & Follow-Up Radar
+- **Discover Jobs** (`/applications/discover`) — Live English & US postings from **US Tech Hubs** (Stripe, Cloudflare, Discord, Figma, Coinbase, Anthropic, Datadog, Linear), **Jobicy (US Remote)**, **Himalayas**, **Remotive**, plus optional **Indeed / ZipRecruiter / LinkedIn** search via `JSEARCH_API_KEY`.
+  - Filter by **Source** dropdown, **City / US Metro** selector (with custom city search and metro aliases), **Remote only**, and **Best match / Newest** sorting.
+  - Save favorite companies to **My Watchlist** to track their public Greenhouse, Lever, and Ashby boards.
+  - 1-click **Save to Wishlist** or **Apply & Log**.
+- **Follow-Up & Stale Radar** (`/applications/radar`) — Surfaces overdue follow-ups and ghosted/stale applications with 1-click snooze, mark followed-up, or archive actions.
 
-## Stack
+### Resume, Profile & Auth
+- **Resume Storage & Parsing** (`/settings/resume`, `/settings/profile`) — Upload a PDF or `.docx` (up to 5 MB on Vercel Blob) and extract contact details, skills, headline, and summary using deterministic parsing (no LLM or paid AI keys required).
+- **Custom Email & Password Auth** — `scrypt` password hashing, SHA-256 Postgres session cookies, live password-strength checklist, self-service password reset emails via Resend (`/forgot-password`, `/reset-password`), and in-app password updates.
+- **Per-User Theme & Responsive Nav** — Light mode default with per-account Dark Mode preference persisted in Postgres, plus mobile/tablet responsive navigation.
 
-| Piece | Choice |
+### Chrome Extension Companion (v2.0)
+Located in [`extension/`](extension/README.md) (Manifest V3):
+- **Floating On-Page Copilot + Live Resume Match %** on LinkedIn Jobs, Indeed, ZipRecruiter, Glassdoor, Greenhouse, Lever, Ashby, Workday, SmartRecruiters, iCIMS, Wellfound, and BuiltIn.
+- **1-Click Iframe-Aware Autofill + Resume Auto-Attach** — Fills form inputs, `<select>` dropdowns, and work auth/sponsorship fields across main pages and embedded ATS iframes, and attaches your stored resume PDF/DOCX into file upload inputs.
+- **Save, Add Notes & Update Status** — Save postings, bump statuses (`WISHLIST` → `APPLIED` → `INTERVIEW` → `OFFER`), and open roles directly in Job Tracker.
+- **Quick Copy Tab & Dark Mode** — 1-click copy chips for every profile field on stubborn portals like Workday.
+
+## Tech Stack
+
+| Layer | Technology |
 |---|---|
-| App | Next.js 16 App Router, TypeScript, React 19 |
-| UI | Tailwind CSS, shadcn/ui |
-| Auth | Custom email/password (`scrypt` + SHA-256 Postgres sessions, `proxy.ts` route guard) |
-| Data | Prisma 6 + Postgres (Docker locally, Neon in production) |
-| Files | Vercel Blob (`resumes/<userId>/<uuid>.pdf\|docx`); `UPLOAD_DRIVER=local` uses `./uploads` |
-| Tests | Vitest 3 |
+| Framework | Next.js 16 App Router, React 19, TypeScript |
+| Styling | Tailwind CSS v4, shadcn/ui (`@base-ui/react`), Lucide icons |
+| Auth & Email | Custom Postgres sessions (`scrypt` + SHA-256), `proxy.ts` guard, Resend |
+| Database | Prisma 6 + PostgreSQL (Neon) |
+| File Storage | Vercel Blob (`resumes/<userId>/<uuid>.pdf\|docx`) |
+| Extension | Chrome Manifest V3 (Service Worker, Shadow DOM Copilot, `allFrames` scripting) |
+| Testing | Vitest 3 |
 
-## Architecture (short)
+## Deployment & Environment Variables
 
-- **Server Actions** for mutations (applications, notes, archive, resume, profile, CSV import). Route handlers for CSV export and resume download.
-- **Auth isolation:** `requireUserId()` verifies the HTTP-only session cookie against Postgres. Every query/mutation includes `userId`. Tests assert user B cannot touch user A’s rows, files, profile, or notes.
-- **Neon:** the app reads `DATABASE_URL` only (pooled). Schema is applied with `prisma db push` (no `prisma/migrations` folder). For Neon, run push against the **unpooled** URL.
-- **Blob:** serverless has no durable disk. Uploads go to Blob; downloads go through `/api/resumes/[id]` after an ownership check. The store may be public at the bucket level; the app still auth-gates downloads.
-- **CSV upsert:** matching `id` you own → update. `id` missing or not found for you → **create** (new id). Another user’s `id` → skip. Status accepts `APPLIED` or board labels (`Applied`, `Reject`).
-- **Resume parse:** PDF via `unpdf`, DOCX by unzipping `word/document.xml`. Regex/heuristics for email, phone, LinkedIn/GitHub, name, `City, ST`, skills heading, summary. **No LLM.** Empty extract → “try a text-based PDF.” Sample file: `fixtures/sample-resume.pdf`.
+Deployed on **Vercel** with **Neon PostgreSQL** and **Vercel Blob**. See `.env.example` for the full template.
 
-## Local setup
+| Variable | Purpose |
+|---|---|
+| `DATABASE_URL` | **Required.** Pooled PostgreSQL connection string for runtime queries |
+| `DATABASE_URL_UNPOOLED` | Direct PostgreSQL connection string for `prisma db push` |
+| `BLOB_READ_WRITE_TOKEN` | **Required.** Vercel Blob token for resume uploads & downloads |
+| `RESEND_API_KEY` | Optional. Enables password reset emails via Resend |
+| `EMAIL_FROM` | Optional. Sender address for password reset emails |
+| `APP_URL` | Optional. Explicit base URL for reset links (auto-detected on Vercel) |
+| `JSEARCH_API_KEY` | Optional. RapidAPI JSearch key to unlock live Indeed/ZipRecruiter/LinkedIn search in Discover |
 
-Needs **Node 20+** and **Docker** (Compose) for local Postgres.
-
-```bash
-cp .env.example .env.local
-docker compose up -d
-npm install
-npx prisma db push && npx prisma generate
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000), create an account at `/sign-up`, then head to `/applications` or `/applications/board`.
-
-**Seed** (refuses cloud `DATABASE_URL` unless you override):
-
-```bash
-# SEED_USER_EMAIL=you@example.com in .env.local (or SEED_USER_ID=...)
-npm run seed
-```
-
-**Tests** (uses Docker DB `job_tracker_test`, never the app database):
-
-```bash
-npm test
-```
-
-## Environment variables
-
-Names only — copy from `.env.example`. Never commit real values.
-
-| Variable | Local | Production |
-|---|---|---|
-| `DATABASE_URL` | Docker Postgres | **Required.** Pooled Neon URL |
-| `DATABASE_URL_UNPOOLED` | unused by the app | For `db push` only (not read at runtime) |
-| `BLOB_READ_WRITE_TOKEN` | optional if `UPLOAD_DRIVER=local` | **Required** for resume upload |
-| `UPLOAD_DRIVER` | `local` or `blob` | Do not set (Vercel always blob) |
-| `SEED_USER_EMAIL` / `SEED_USER_ID` | your local account | **Do not set** |
-| `SEED_ALLOW_PRODUCTION` | unset | **Do not set** |
-| `TEST_DATABASE_URL` | optional override for `npm test` | **Do not set** |
-
-No AI keys. Profile parse is local.
-
-## Project layout
+## Project Layout
 
 ```
-.env.example          Env names (no secrets)
-app/                  App Router
-app/actions/          Server Actions (auth-scoped)
-app/api/resumes/      Authenticated resume download
-app/sign-in/          Custom email/password sign-in page
-app/sign-up/          Custom account creation page
-components/           Header, auth shell/forms, app forms, shadcn/ui
-docs/                 README screenshots
-fixtures/             Sample resume PDF for parse tests
-lib/                  Auth/sessions, stores, CSV, resume parse, notes
-prisma/schema.prisma  User, Session, Application, ApplicationNote, Resume, Profile
-proxy.ts              Session cookie guard (Next.js 16)
-docker-compose.yml    Local Postgres 16
+app/                  App Router pages, layouts, and route handlers
+app/actions/          Auth-scoped Server Actions
+app/api/extension/    Bearer-token REST API for Chrome Extension (profile, applications, resume)
+app/api/resumes/      Authenticated resume download route
+components/           UI shell, Kanban board, Discover feed, Radar, auth forms, shadcn/ui
+extension/            Chrome Manifest V3 Companion Extension v2.0
+lib/                  Auth/sessions, job feeds & matcher, resume parser, CSV, pipeline radar
+prisma/schema.prisma  User, Session, PasswordResetToken, Application, ApplicationNote, Resume, Profile, WatchedCompany, ApiToken
+proxy.ts              Next.js 16 session route guard
 ```
