@@ -172,6 +172,16 @@
         white-space: nowrap;
         flex-shrink: 0;
       }
+      .resume-select-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .job-meta-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
       label {
         display: block;
         font-size: 11px;
@@ -517,6 +527,10 @@
       </div>
 
       <section class="section">
+        <div id="resumeSelectorWrap" class="resume-select-wrap hidden">
+          <label for="resumeVersionSelect">Resume version for Autofill</label>
+          <select id="resumeVersionSelect" aria-label="Resume version for autofill"></select>
+        </div>
         <button id="autofillBtn" class="primary" type="button">
           Autofill Form + Attach Resume
         </button>
@@ -539,6 +553,7 @@
           <strong style="font-size:12px;">Current Job Page</strong>
           <span id="trackedBadge" class="pill hidden">In tracker</span>
         </div>
+        <div id="detectedMetaRow" class="job-meta-pills hidden" aria-label="Detected job metadata"></div>
         <div>
           <label for="company">Company</label>
           <input id="company" type="text" placeholder="Company name" />

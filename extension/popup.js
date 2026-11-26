@@ -24,6 +24,8 @@ const els = {
   statsStrip: document.getElementById("statsStrip"),
   statsText: document.getElementById("statsText"),
   resumeBadge: document.getElementById("resumeBadge"),
+  resumeSelectorWrap: document.getElementById("resumeSelectorWrap"),
+  resumeVersionSelect: document.getElementById("resumeVersionSelect"),
   autofillBtn: document.getElementById("autofillBtn"),
 
   matchCard: document.getElementById("matchCard"),
@@ -36,6 +38,7 @@ const els = {
   role: document.getElementById("role"),
   jobUrl: document.getElementById("jobUrl"),
   notes: document.getElementById("notes"),
+  detectedMetaRow: document.getElementById("detectedMetaRow"),
   trackedBadge: document.getElementById("trackedBadge"),
   unsavedActions: document.getElementById("unsavedActions"),
   saveWishlistBtn: document.getElementById("saveWishlistBtn"),
@@ -53,6 +56,7 @@ let currentAppUrl = DEFAULT_APP_URL;
 let trackedApplicationId = null;
 let extractedJob = null;
 let cachedProfilePayload = null;
+let selectedResumeId = "";
 let isHttpTab = false;
 
 function setStatus(message, kind = "info") {
@@ -264,6 +268,62 @@ function renderQuickCopy(profileData, extraAnswers) {
   }
 }
 
+function updateResumeBadgeForSelection(resumes, fallbackResume) {
+  const list = Array.isArray(resumes) ? resumes : [];
+  const active =
+    list.find((r) => r.id === selectedResumeId) ||
+    list.find((r) => r.isDefault) ||
+    list[0] ||
+    fallbackResume ||
+    null;
+
+  if (active?.fileName) {
+    const labelText =
+      active.label && active.label !== "Default"
+        ? active.label
+        : active.fileName;
+    els.resumeBadge.textContent = labelText;
+    els.resumeBadge.title =
+      active.label && active.label !== active.fileName
+        ? `${active.label} — ${active.fileName}`
+        : active.fileName;
+    els.resumeBadge.className = "pill resume-badge";
+    els.autofillBtn.textContent = "Autofill Form + Attach Resume";
+  } else {
+    els.resumeBadge.textContent = "No resume";
+    els.resumeBadge.title = "Upload a resume in Job Tracker → Settings → Resumes";
+    els.resumeBadge.className = "pill neutral resume-badge";
+    els.autofillBtn.textContent = "Autofill Form from Profile";
+  }
+}
+
+function renderDetectedMetadata(job) {
+  els.detectedMetaRow.replaceChildren();
+  if (!job) {
+    els.detectedMetaRow.classList.add("hidden");
+    return;
+  }
+
+  const pills = [
+    job.location ? { text: job.location, cls: "pill neutral" } : null,
+    job.workMode ? { text: job.workMode, cls: "pill" } : null,
+    job.salary ? { text: job.salary, cls: "pill warn" } : null,
+  ].filter(Boolean);
+
+  if (pills.length === 0) {
+    els.detectedMetaRow.classList.add("hidden");
+    return;
+  }
+
+  for (const item of pills) {
+    const span = document.createElement("span");
+    span.className = item.cls;
+    span.textContent = item.text;
+    els.detectedMetaRow.appendChild(span);
+  }
+  els.detectedMetaRow.classList.remove("hidden");
+}
+
 function renderProfileHeader(data) {
   if (!data) return;
   const stats = data.stats;
@@ -283,17 +343,36 @@ function renderProfileHeader(data) {
       document.createTextNode(" interview")
     );
   }
-  if (data.resume?.fileName) {
-    els.resumeBadge.textContent = data.resume.fileName;
-    els.resumeBadge.title = data.resume.fileName;
-    els.resumeBadge.className = "pill resume-badge";
-    els.autofillBtn.textContent = "Autofill Form + Attach Resume";
+
+  const resumes = Array.isArray(data.resumes) ? data.resumes : [];
+  if (resumes.length >= 2) {
+    const validSelected = resumes.some((r) => r.id === selectedResumeId);
+    if (!validSelected) {
+      const defaultItem = resumes.find((r) => r.isDefault) || resumes[0];
+      selectedResumeId = defaultItem?.id || "";
+      chrome.storage.local.set({ selectedResumeId }).catch(() => {});
+    }
+
+    els.resumeVersionSelect.replaceChildren();
+    for (const r of resumes) {
+      const opt = document.createElement("option");
+      opt.value = r.id;
+      opt.textContent = `${r.label}${r.isDefault ? " (Default)" : ""} — ${r.fileName}`;
+      opt.selected = r.id === selectedResumeId;
+      els.resumeVersionSelect.appendChild(opt);
+    }
+    els.resumeSelectorWrap.classList.remove("hidden");
   } else {
-    els.resumeBadge.textContent = "No resume";
-    els.resumeBadge.title = "Upload a resume in Job Tracker → Settings → Resume";
-    els.resumeBadge.className = "pill neutral resume-badge";
-    els.autofillBtn.textContent = "Autofill Form from Profile";
+    els.resumeSelectorWrap.classList.add("hidden");
+    if (resumes.length === 1) {
+      selectedResumeId = resumes[0].id;
+    } else if (selectedResumeId) {
+      selectedResumeId = "";
+      chrome.storage.local.remove("selectedResumeId").catch(() => {});
+    }
   }
+
+  updateResumeBadgeForSelection(resumes, data.resume);
 }
 
 async function checkTrackedJob() {
@@ -360,6 +439,7 @@ async function init() {
   try {
     const { config } = await sendBg({ type: "JT_GET_CONFIG" });
     currentAppUrl = config.appUrl;
+    selectedResumeId = config.selectedResumeId || "";
     els.openDashboardLink.href = `${currentAppUrl}/applications`;
 
     els.appUrl.value = config.appUrl;
@@ -392,9 +472,7 @@ async function init() {
           els.company.value = result.company || "";
           els.role.value = result.role || "";
           els.jobUrl.value = result.url || tab.url;
-          if (result.salary && !els.notes.value.trim()) {
-            els.notes.value = `Salary: ${result.salary}`;
-          }
+          renderDetectedMetadata(result);
         }
       } catch {
         // Restricted browser page (chrome://, Web Store, etc.)
@@ -514,6 +592,17 @@ els.saveSettings.addEventListener("click", async () => {
   }
 });
 
+els.resumeVersionSelect.addEventListener("change", async () => {
+  selectedResumeId = els.resumeVersionSelect.value;
+  await chrome.storage.local.set({ selectedResumeId });
+  if (cachedProfilePayload) {
+    updateResumeBadgeForSelection(
+      cachedProfilePayload.resumes,
+      cachedProfilePayload.resume
+    );
+  }
+});
+
 els.autofillBtn.addEventListener("click", async () => {
   els.autofillBtn.disabled = true;
   setStatus("Filling fields across page & embedded iframes…", "info");
@@ -522,7 +611,11 @@ els.autofillBtn.addEventListener("click", async () => {
     if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) {
       throw new Error("Open a job application web page first.");
     }
-    const { data } = await sendBg({ type: "JT_AUTOFILL_TAB", tabId: tab.id });
+    const { data } = await sendBg({
+      type: "JT_AUTOFILL_TAB",
+      tabId: tab.id,
+      resumeId: selectedResumeId || undefined,
+    });
     const parts = [];
     if (data.filledFields > 0) {
       parts.push(
@@ -564,6 +657,9 @@ async function saveCurrentJob(status) {
       url,
       status,
       notes: notes || undefined,
+      location: extractedJob?.location || undefined,
+      workMode: extractedJob?.workMode || undefined,
+      salaryRange: extractedJob?.salary || undefined,
     });
     setTrackedState(data.id, data.status, notes);
     setStatus(

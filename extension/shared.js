@@ -135,6 +135,43 @@
     return "";
   }
 
+  function inferWorkMode(hintText, locationText, roleText, descText) {
+    const primary = [hintText, locationText, roleText]
+      .filter(Boolean)
+      .join(" ");
+    if (/\bhybrid\b/i.test(primary)) return "HYBRID";
+    if (/\b(?:remote|telecommute|work\s+from\s+home|wfh|distributed)\b/i.test(primary)) {
+      return "REMOTE";
+    }
+    if (/\b(?:on-?site|in-?office|in-?person)\b/i.test(primary)) {
+      return "ONSITE";
+    }
+
+    const intro = String(descText || "").slice(0, 1500);
+    if (
+      /\bhybrid\s+(?:work|role|position|schedule|model|environment)\b|\bwork(?:ing)?\s+hybrid\b/i.test(
+        intro
+      )
+    ) {
+      return "HYBRID";
+    }
+    if (
+      /\b(?:fully|100%)\s+remote\b|\bremote[-\s]+(?:first|only|friendly|position|role|opportunity)\b|\bwork\s+from\s+home\b/i.test(
+        intro
+      )
+    ) {
+      return "REMOTE";
+    }
+    if (
+      /\b(?:on-?site|in-?office)\s+(?:role|position|required|only|environment)\b|\b5\s+days\s+(?:a\s+week\s+)?in[-\s]+office\b/i.test(
+        intro
+      )
+    ) {
+      return "ONSITE";
+    }
+    return "";
+  }
+
   // Self-contained job extractor (safe to run directly or inject via executeScript).
   // IMPORTANT: Do not reference outer-scope helpers inside this function.
   function extractJobFromPage() {
@@ -169,6 +206,57 @@
           const t = norm(el?.textContent || "");
           if (t && regex.test(t)) return t;
         }
+      }
+      return "";
+    };
+    const pickAllText = (sels, root = document) => {
+      const parts = [];
+      for (const s of sels) {
+        let nodes = [];
+        try {
+          nodes = root.querySelectorAll(s);
+        } catch {
+          nodes = [];
+        }
+        for (const el of nodes) {
+          const t = norm(el?.textContent || "");
+          if (t) parts.push(t);
+        }
+      }
+      return parts.join(" ");
+    };
+    const detectWorkMode = (hintText, locationText, roleText, descText) => {
+      const primary = [hintText, locationText, roleText]
+        .filter(Boolean)
+        .join(" ");
+      if (/\bhybrid\b/i.test(primary)) return "HYBRID";
+      if (/\b(?:remote|telecommute|work\s+from\s+home|wfh|distributed)\b/i.test(primary)) {
+        return "REMOTE";
+      }
+      if (/\b(?:on-?site|in-?office|in-?person)\b/i.test(primary)) {
+        return "ONSITE";
+      }
+      const intro = String(descText || "").slice(0, 1500);
+      if (
+        /\bhybrid\s+(?:work|role|position|schedule|model|environment)\b|\bwork(?:ing)?\s+hybrid\b/i.test(
+          intro
+        )
+      ) {
+        return "HYBRID";
+      }
+      if (
+        /\b(?:fully|100%)\s+remote\b|\bremote[-\s]+(?:first|only|friendly|position|role|opportunity)\b|\bwork\s+from\s+home\b/i.test(
+          intro
+        )
+      ) {
+        return "REMOTE";
+      }
+      if (
+        /\b(?:on-?site|in-?office)\s+(?:role|position|required|only|environment)\b|\b5\s+days\s+(?:a\s+week\s+)?in[-\s]+office\b/i.test(
+          intro
+        )
+      ) {
+        return "ONSITE";
       }
       return "";
     };
@@ -295,6 +383,15 @@
         salaryRe,
         detailRoot
       );
+      const workplaceHint = pickAllText(
+        [
+          ".job-details-fit-level-preferences button",
+          ".job-details-preferences-and-skills__pill",
+          ".job-details-jobs-unified-top-card__workplace-type",
+          ".ui-label",
+        ],
+        detailRoot
+      );
       const descriptionText = pick(
         [
           "#job-details",
@@ -310,6 +407,7 @@
           company,
           role,
           location,
+          workMode: detectWorkMode(workplaceHint, location, role, descriptionText),
           salary,
           url: canonicalUrl,
           descriptionText,
@@ -352,6 +450,11 @@
         ],
         salaryRe
       );
+      const workplaceHint = pickAllText([
+        "#salaryInfoAndJobType span",
+        '[data-testid="attribute_snippet_testid"]',
+        '[data-testid="jobsearch-OtherJobDetailsContainer"] span',
+      ]);
       const descriptionText = pick(["#jobDescriptionText", ".jobsearch-jobDescriptionText"]).slice(
         0,
         8000
@@ -362,6 +465,7 @@
           company,
           role,
           location,
+          workMode: detectWorkMode(workplaceHint, location, role, descriptionText),
           salary,
           url: canonicalUrl,
           descriptionText,
@@ -410,6 +514,7 @@
           company,
           role,
           location,
+          workMode: detectWorkMode("", location, role, descriptionText),
           salary,
           url: rawUrl,
           descriptionText,
@@ -460,6 +565,12 @@
         '[data-automation-id="locations"] dd',
         '[data-automation-id="locations"]',
       ]);
+      const workplaceHint = [
+        pickAllText(['[data-automation-id="remoteType"]']),
+        ldJob?.jobLocationType === "TELECOMMUTE" ? "Remote" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
       const descriptionText = (
         pick(['[data-automation-id="jobPostingDescription"]', "main"]) ||
         decodeHtmlText(ldJob?.description || "")
@@ -470,6 +581,7 @@
           company,
           role,
           location,
+          workMode: detectWorkMode(workplaceHint, location, role, descriptionText),
           salary: formatJsonLdSalary(ldJob?.baseSalary),
           url: rawUrl,
           descriptionText,
@@ -516,6 +628,7 @@
           company,
           role,
           location,
+          workMode: detectWorkMode("", location, role, descriptionText),
           salary,
           url: rawUrl,
           descriptionText,
@@ -543,6 +656,7 @@
       let role = "";
       let company = "";
       let location = "";
+      let workplaceHint = ldJob?.jobLocationType === "TELECOMMUTE" ? "Remote" : "";
       let descriptionText = "";
 
       if (hostMatches("greenhouse.io")) {
@@ -585,6 +699,12 @@
           ".posting-categories .workplaceTypes",
           ".location",
         ]);
+        workplaceHint = [
+          workplaceHint,
+          pickAllText([".posting-categories .workplaceTypes"]),
+        ]
+          .filter(Boolean)
+          .join(" ");
         descriptionText = pick([".posting-page", ".section-wrapper", "main"]);
       } else if (hostMatches("ashbyhq.com")) {
         role = pick([
@@ -603,6 +723,12 @@
           '[class*="ashby-job-posting-brief"] p',
           '[class*="location"]',
         ]);
+        workplaceHint = [
+          workplaceHint,
+          pickAllText(['[class*="ashby-job-posting-brief"] p']),
+        ]
+          .filter(Boolean)
+          .join(" ");
         descriptionText = pick([
           '[class*="ashby-job-posting-description"]',
           "main",
@@ -616,17 +742,20 @@
       }
 
       if (role || company) {
+        const finalRole = role || norm(ldJob?.title || "") || document.title;
+        const finalDesc = (
+          descriptionText ||
+          decodeHtmlText(ldJob?.description || "") ||
+          norm(document.body?.innerText || "")
+        ).slice(0, 8000);
         return {
           company,
-          role: role || norm(ldJob?.title || "") || document.title,
+          role: finalRole,
           location,
+          workMode: detectWorkMode(workplaceHint, location, finalRole, finalDesc),
           salary: formatJsonLdSalary(ldJob?.baseSalary),
           url: rawUrl,
-          descriptionText: (
-            descriptionText ||
-            decodeHtmlText(ldJob?.description || "") ||
-            norm(document.body?.innerText || "")
-          ).slice(0, 8000),
+          descriptionText: finalDesc,
           site: "ats",
         };
       }
@@ -648,13 +777,18 @@
           ? "Remote"
           : "";
       const desc = decodeHtmlText(ldJob.description || "").slice(0, 8000);
+      const finalRole = norm(ldJob.title);
+      const finalLocation = norm(location);
+      const finalDesc = desc || norm(document.body?.innerText || "").slice(0, 6000);
+      const workplaceHint = ldJob.jobLocationType === "TELECOMMUTE" ? "Remote" : "";
       return {
         company: norm(company),
-        role: norm(ldJob.title),
-        location: norm(location),
+        role: finalRole,
+        location: finalLocation,
+        workMode: detectWorkMode(workplaceHint, finalLocation, finalRole, finalDesc),
         salary: formatJsonLdSalary(ldJob.baseSalary),
         url: rawUrl,
-        descriptionText: desc || norm(document.body?.innerText || "").slice(0, 6000),
+        descriptionText: finalDesc,
         site: "json-ld",
       };
     }
@@ -672,10 +806,12 @@
 
     const atMatch = ogTitle.match(/^(.+?)\s+(?:at|@)\s+([^|-]+)/i);
     if (atMatch) {
+      const parsedRole = norm(atMatch[1]);
       return {
         company: norm(atMatch[2]),
-        role: norm(atMatch[1]),
+        role: parsedRole,
         location: "",
+        workMode: detectWorkMode("", "", parsedRole, bodyText),
         salary: "",
         url: rawUrl,
         descriptionText: bodyText,
@@ -688,10 +824,12 @@
       .map((p) => p.trim())
       .filter(Boolean);
     if (parts.length >= 2) {
+      const parsedRole = h1 || parts[0];
       return {
-        role: h1 || parts[0],
+        role: parsedRole,
         company: ogSite || parts[parts.length - 1],
         location: "",
+        workMode: detectWorkMode("", "", parsedRole, bodyText),
         salary: "",
         url: rawUrl,
         descriptionText: bodyText,
@@ -699,10 +837,12 @@
       };
     }
 
+    const fallbackRole = h1 || ogTitle;
     return {
       company: ogSite || titleCase(host.replace(/^www\./, "").split(".")[0] || ""),
-      role: h1 || ogTitle,
+      role: fallbackRole,
       location: "",
+      workMode: detectWorkMode("", "", fallbackRole, bodyText),
       salary: "",
       url: rawUrl,
       descriptionText: bodyText,
@@ -786,6 +926,7 @@
   globalThis.JobTrackerShared = {
     extractJobFromPage,
     scoreJobWithProfile,
+    inferWorkMode,
     cleanText,
     firstText,
     titleCaseSlug,

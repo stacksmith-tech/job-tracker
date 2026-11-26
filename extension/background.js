@@ -2,13 +2,13 @@ const DEFAULT_APP_URL = "https://job-tracker-kappa-orpin.vercel.app";
 const FETCH_TIMEOUT_MS = 15_000;
 
 const profileCache = { data: null, fetchedAt: 0, token: "", appUrl: "" };
-const resumeCache = { data: null, fetchedAt: 0, token: "", appUrl: "" };
+const resumeCache = new Map();
+const MAX_RESUME_CACHE_ENTRIES = 10;
 
 function clearCaches() {
   profileCache.data = null;
   profileCache.fetchedAt = 0;
-  resumeCache.data = null;
-  resumeCache.fetchedAt = 0;
+  resumeCache.clear();
 }
 
 if (chrome.storage?.onChanged) {
@@ -39,6 +39,7 @@ async function getConfig() {
     "apiToken",
     "copilotEnabled",
     "autoAttachResume",
+    "selectedResumeId",
     "extraAnswers",
   ]);
   return {
@@ -46,6 +47,10 @@ async function getConfig() {
     apiToken: (data.apiToken || "").trim(),
     copilotEnabled: data.copilotEnabled !== false,
     autoAttachResume: data.autoAttachResume !== false,
+    selectedResumeId:
+      typeof data.selectedResumeId === "string"
+        ? data.selectedResumeId.trim()
+        : "",
     extraAnswers: data.extraAnswers || {},
   };
 }
@@ -144,27 +149,53 @@ function parseResumeFilename(res) {
   return "resume.pdf";
 }
 
-async function getResumeCached() {
-  const { appUrl, apiToken, autoAttachResume } = await getConfig();
-  if (!apiToken || !autoAttachResume) return null;
-
-  const fresh =
-    resumeCache.data &&
-    resumeCache.token === apiToken &&
-    resumeCache.appUrl === appUrl &&
-    Date.now() - resumeCache.fetchedAt < 300_000;
-  if (fresh) return resumeCache.data;
-
-  let res;
+async function fetchResumeFromServer(appUrl, apiToken, resumeId) {
+  const endpoint = resumeId
+    ? `${appUrl}/api/extension/resume?id=${encodeURIComponent(resumeId)}`
+    : `${appUrl}/api/extension/resume`;
   try {
-    res = await fetchWithTimeout(
-      `${appUrl}/api/extension/resume`,
+    return await fetchWithTimeout(
+      endpoint,
       { headers: { Authorization: `Bearer ${apiToken}` } },
       20_000
     );
   } catch {
     return null;
   }
+}
+
+async function getResumeCached(requestedResumeId) {
+  const { appUrl, apiToken, autoAttachResume, selectedResumeId } =
+    await getConfig();
+  if (!apiToken || !autoAttachResume) return null;
+
+  let resumeId =
+    requestedResumeId !== undefined
+      ? String(requestedResumeId || "").trim()
+      : selectedResumeId;
+
+  const makeCacheKey = (id) => `${appUrl}::${apiToken}::${id || "__default__"}`;
+  const initialKey = makeCacheKey(resumeId);
+  const cached = resumeCache.get(initialKey);
+  if (cached && Date.now() - cached.fetchedAt < 300_000) {
+    return cached.data;
+  }
+
+  let res = await fetchResumeFromServer(appUrl, apiToken, resumeId);
+  if (!res) return null;
+
+  // If the stored selectedResumeId was deleted on the server, fall back to default once.
+  if (!res.ok && res.status === 404 && resumeId) {
+    resumeId = "";
+    chrome.storage?.local?.remove?.("selectedResumeId").catch?.(() => {});
+    const fallbackCached = resumeCache.get(makeCacheKey(""));
+    if (fallbackCached && Date.now() - fallbackCached.fetchedAt < 300_000) {
+      return fallbackCached.data;
+    }
+    res = await fetchResumeFromServer(appUrl, apiToken, "");
+    if (!res) return null;
+  }
+
   if (!res.ok) {
     return null;
   }
@@ -181,14 +212,18 @@ async function getResumeCached() {
 
   const fileName = parseResumeFilename(res);
   const payload = {
+    resumeId: resumeId || null,
     base64: arrayBufferToBase64(buffer),
     fileName,
     mimeType,
   };
-  resumeCache.data = payload;
-  resumeCache.fetchedAt = Date.now();
-  resumeCache.token = apiToken;
-  resumeCache.appUrl = appUrl;
+  if (resumeCache.size >= MAX_RESUME_CACHE_ENTRIES) {
+    resumeCache.clear();
+  }
+  resumeCache.set(makeCacheKey(resumeId), {
+    data: payload,
+    fetchedAt: Date.now(),
+  });
   return payload;
 }
 
@@ -846,11 +881,11 @@ function injectedAutofillFrame(profile, extraAnswers, resumePayload) {
   return { filledFields, attachedResume };
 }
 
-async function autofillTab(tabId) {
+async function autofillTab(tabId, requestedResumeId) {
   const cfg = await getConfig();
   const [profileData, resumePayload] = await Promise.all([
     getProfileCached(),
-    getResumeCached(),
+    getResumeCached(requestedResumeId),
   ]);
 
   let results;
@@ -912,29 +947,37 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return;
         }
         case "JT_SAVE_JOB": {
+          const body = {
+            company: msg.company,
+            role: msg.role,
+            url: msg.url,
+            status: msg.status,
+            notes: msg.notes,
+            updateIfExists: Boolean(msg.updateIfExists),
+          };
+          if (msg.location) body.location = msg.location;
+          if (msg.workMode) body.workMode = msg.workMode;
+          if (msg.salaryRange) body.salaryRange = msg.salaryRange;
           const data = await apiFetchJson("/api/extension/applications", {
             method: "POST",
-            body: JSON.stringify({
-              company: msg.company,
-              role: msg.role,
-              url: msg.url,
-              status: msg.status,
-              notes: msg.notes,
-              updateIfExists: Boolean(msg.updateIfExists),
-            }),
+            body: JSON.stringify(body),
           });
           profileCache.data = null;
           sendResponse({ ok: true, data });
           return;
         }
         case "JT_UPDATE_JOB": {
+          const body = {
+            id: msg.id,
+            status: msg.status,
+            notes: msg.notes,
+          };
+          if (msg.location !== undefined) body.location = msg.location;
+          if (msg.workMode !== undefined) body.workMode = msg.workMode;
+          if (msg.salaryRange !== undefined) body.salaryRange = msg.salaryRange;
           const data = await apiFetchJson("/api/extension/applications", {
             method: "PATCH",
-            body: JSON.stringify({
-              id: msg.id,
-              status: msg.status,
-              notes: msg.notes,
-            }),
+            body: JSON.stringify(body),
           });
           profileCache.data = null;
           sendResponse({ ok: true, data });
@@ -943,7 +986,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case "JT_AUTOFILL_TAB": {
           const targetTabId = msg.tabId || sender.tab?.id;
           if (!targetTabId) throw new Error("No active tab found.");
-          const summary = await autofillTab(targetTabId);
+          const summary = await autofillTab(targetTabId, msg.resumeId);
           sendResponse({ ok: true, data: summary });
           return;
         }

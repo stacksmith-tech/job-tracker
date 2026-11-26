@@ -5,7 +5,7 @@ import {
 } from "@/lib/api-token";
 import { prisma } from "@/lib/db";
 import { cleanSkillLabel } from "@/lib/job-matcher";
-import { getDefaultResume } from "@/lib/resumes";
+import { listUserResumes } from "@/lib/resumes";
 
 export const dynamic = "force-dynamic";
 
@@ -46,13 +46,13 @@ export async function GET(request: Request) {
     );
   }
 
-  const [user, profile, resume, statusGroups] = await Promise.all([
+  const [user, profile, userResumes, statusGroups] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: { email: true, name: true },
     }),
     prisma.profile.findUnique({ where: { userId } }),
-    getDefaultResume(userId),
+    listUserResumes(userId),
     prisma.application.groupBy({
       by: ["status"],
       where: { userId, archivedAt: null },
@@ -77,6 +77,17 @@ export async function GET(request: Request) {
     if (row.status === "OFFER") counts.offer = row._count._all;
   }
 
+  const resumes = userResumes.map((r) => ({
+    id: r.id,
+    label: r.label,
+    fileName: r.fileName,
+    mimeType: r.mimeType,
+    sizeBytes: r.sizeBytes,
+    isDefault: r.isDefault,
+  }));
+  const defaultResume =
+    resumes.find((r) => r.isDefault) ?? resumes[0] ?? null;
+
   return NextResponse.json(
     {
       profile: {
@@ -94,14 +105,8 @@ export async function GET(request: Request) {
         summary: profile?.summary?.trim() || "",
         skills: cleanedSkills,
       },
-      resume: resume
-        ? {
-            id: resume.id,
-            fileName: resume.fileName,
-            mimeType: resume.mimeType,
-            sizeBytes: resume.sizeBytes,
-          }
-        : null,
+      resume: defaultResume,
+      resumes,
       stats: counts,
     },
     { status: 200, headers }

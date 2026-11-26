@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Job Tracker — Save, Match & Autofill",
-  "version": "2.0.0",
-  "description": "Live resume match scoring, 1-click iframe-aware autofill + resume attach, and job saving across LinkedIn, Indeed, ZipRecruiter, Greenhouse, Lever, Ashby, and Workday.",
+  "version": "2.1.0",
+  "description": "Live resume match scoring, multi-resume 1-click iframe-aware autofill + resume attach, and structured job saving across LinkedIn, Indeed, ZipRecruiter, Greenhouse, Lever, Ashby, and Workday.",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
     "https://*/*",

@@ -3,7 +3,7 @@ import {
   authenticateApiToken,
   extensionCorsHeaders,
 } from "@/lib/api-token";
-import { getDefaultResume } from "@/lib/resumes";
+import { getResumeForUser } from "@/lib/resumes";
 import { readResumeFile, resumeDownloadHeaders } from "@/lib/resume-storage";
 
 export const dynamic = "force-dynamic";
@@ -25,11 +25,17 @@ export async function GET(request: Request) {
     );
   }
 
-  const resume = await getDefaultResume(userId);
+  const { searchParams } = new URL(request.url);
+  const requestedId = searchParams.get("id")?.trim() || null;
+  const resume = await getResumeForUser(userId, requestedId);
 
   if (!resume) {
     return NextResponse.json(
-      { error: "No resume uploaded yet. Upload one in Settings → Resume." },
+      {
+        error: requestedId
+          ? "Requested resume version not found."
+          : "No resume uploaded yet. Upload one in Settings → Resume.",
+      },
       { status: 404, headers: cors }
     );
   }

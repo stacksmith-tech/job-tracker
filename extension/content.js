@@ -386,7 +386,9 @@
     const bodyChildren = [];
 
     // Job header
-    const metaText = [job.company, job.location, job.salary].filter(Boolean).join(" · ");
+    const metaText = [job.company, job.location, job.workMode, job.salary]
+      .filter(Boolean)
+      .join(" · ");
     bodyChildren.push(
       el("div", {}, [
         el("div", { className: "role", textContent: job.role || "Job Posting" }),
@@ -443,6 +445,47 @@
         }
 
         bodyChildren.push(el("div", {}, matchSectionChildren));
+      }
+
+      const resumes = Array.isArray(state.profileData?.resumes)
+        ? state.profileData.resumes
+        : [];
+      if (resumes.length >= 2) {
+        const storedId = state.config?.selectedResumeId || "";
+        const activeResume =
+          resumes.find((r) => r.id === storedId) ||
+          resumes.find((r) => r.isDefault) ||
+          resumes[0];
+        const activeId = activeResume?.id || "";
+
+        const resumeSelect = el(
+          "select",
+          {
+            id: "jt-resume-select",
+            "aria-label": "Resume version for autofill",
+            disabled: state.busy,
+            onChange: (e) => {
+              const nextId = e.target.value;
+              if (state.config) {
+                state.config.selectedResumeId = nextId;
+              }
+              chrome.storage?.local?.set?.({ selectedResumeId: nextId });
+            },
+          },
+          resumes.map((r) =>
+            el("option", {
+              value: r.id,
+              selected: r.id === activeId,
+              textContent: `${r.label}${r.isDefault ? " (Default)" : ""} — ${r.fileName}`,
+            })
+          )
+        );
+        bodyChildren.push(
+          el("div", { style: { display: "flex", flexDirection: "column", gap: "4px" } }, [
+            el("span", { className: "label", textContent: "Resume Version" }),
+            resumeSelect,
+          ])
+        );
       }
 
       bodyChildren.push(
@@ -589,7 +632,10 @@
     state.statusKind = "info";
     render();
 
-    const res = await sendMsg({ type: "JT_AUTOFILL_TAB" });
+    const res = await sendMsg({
+      type: "JT_AUTOFILL_TAB",
+      resumeId: state.config?.selectedResumeId || undefined,
+    });
     state.busy = false;
     if (!res.ok) {
       state.statusMsg = res.error || "Autofill failed.";
@@ -624,7 +670,9 @@
       role: state.job.role,
       url: state.job.url,
       status,
-      notes: state.job.salary ? `Salary: ${state.job.salary}` : undefined,
+      location: state.job.location || undefined,
+      workMode: state.job.workMode || undefined,
+      salaryRange: state.job.salary || undefined,
     });
     state.busy = false;
     if (!res.ok) {
@@ -678,7 +726,7 @@
       job.descriptionText && job.descriptionText.length > 0
         ? Math.min(20, Math.ceil(job.descriptionText.length / 250))
         : 0;
-    const contentSig = `${identitySig}::${job.salary || ""}::${descBucket}`;
+    const contentSig = `${identitySig}::${job.location || ""}::${job.workMode || ""}::${job.salary || ""}::${descBucket}`;
 
     if (!forceCheck && contentSig === state.lastContentSig) return;
 
@@ -791,6 +839,12 @@
         state.profileData = null;
       }
       refreshPageContext(true);
+    } else if (changes.selectedResumeId && state.config) {
+      state.config.selectedResumeId =
+        typeof changes.selectedResumeId.newValue === "string"
+          ? changes.selectedResumeId.newValue.trim()
+          : "";
+      render();
     }
   }
 

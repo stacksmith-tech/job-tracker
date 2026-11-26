@@ -1,4 +1,4 @@
-import { ApplicationStatus } from "@prisma/client";
+import { ApplicationStatus, WorkMode } from "@prisma/client";
 import { NextResponse } from "next/server";
 import {
   authenticateApiToken,
@@ -18,6 +18,9 @@ import { postingUrl } from "@/lib/job-url";
 export const dynamic = "force-dynamic";
 
 const ALLOWED_STATUSES = new Set<string>(Object.values(ApplicationStatus));
+const ALLOWED_WORK_MODES = new Set<string>(Object.values(WorkMode));
+const MAX_LOCATION_LENGTH = 120;
+const MAX_SALARY_RANGE_LENGTH = 80;
 
 async function parseJsonObject(
   request: Request
@@ -41,6 +44,51 @@ function parseStatus(
     return value as ApplicationStatus;
   }
   return fallback;
+}
+
+function parseOptionalStringField(
+  value: unknown,
+  maxLength: number,
+  fieldLabel: string
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (value === undefined || value === null) {
+    return { ok: true, value: null };
+  }
+  if (typeof value !== "string") {
+    return { ok: false, error: `Invalid ${fieldLabel}.` };
+  }
+  const cleaned = value
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength)
+    .trim();
+  return { ok: true, value: cleaned || null };
+}
+
+function parseOptionalWorkMode(
+  value: unknown
+): { ok: true; value: WorkMode | null } | { ok: false; error: string } {
+  if (value === undefined || value === null || value === "") {
+    return { ok: true, value: null };
+  }
+  if (typeof value !== "string") {
+    return {
+      ok: false,
+      error: "Invalid workMode. Expected REMOTE, HYBRID, or ONSITE.",
+    };
+  }
+  const normalized = value.trim().toUpperCase();
+  if (!normalized) {
+    return { ok: true, value: null };
+  }
+  if (!ALLOWED_WORK_MODES.has(normalized)) {
+    return {
+      ok: false,
+      error: "Invalid workMode. Expected REMOTE, HYBRID, or ONSITE.",
+    };
+  }
+  return { ok: true, value: normalized as WorkMode };
 }
 
 export async function OPTIONS(request: Request) {
@@ -80,12 +128,18 @@ export async function GET(request: Request) {
       url: true,
       status: true,
       notes: true,
+      location: true,
+      workMode: true,
+      salaryRange: true,
     },
   });
 
   const found = apps.find((app) => {
     if (targetUrl && normalizeUrlKey(app.url) === targetUrl) return true;
-    if (targetPair && normalizeCompanyRoleKey(app.company, app.role) === targetPair) {
+    if (
+      targetPair &&
+      normalizeCompanyRoleKey(app.company, app.role) === targetPair
+    ) {
       return true;
     }
     return false;
@@ -98,6 +152,9 @@ export async function GET(request: Request) {
           applicationId: found.id,
           status: found.status,
           notes: found.notes ?? "",
+          location: found.location ?? null,
+          workMode: found.workMode ?? null,
+          salaryRange: found.salaryRange ?? null,
         }
       : { tracked: false },
     { status: 200, headers }
@@ -139,6 +196,39 @@ export async function POST(request: Request) {
     typeof body.notes === "string" && body.notes.trim()
       ? body.notes.trim().slice(0, 2000)
       : null;
+
+  const parsedLocation = parseOptionalStringField(
+    body.location,
+    MAX_LOCATION_LENGTH,
+    "location"
+  );
+  if (!parsedLocation.ok) {
+    return NextResponse.json(
+      { error: parsedLocation.error },
+      { status: 400, headers }
+    );
+  }
+
+  const parsedWorkMode = parseOptionalWorkMode(body.workMode);
+  if (!parsedWorkMode.ok) {
+    return NextResponse.json(
+      { error: parsedWorkMode.error },
+      { status: 400, headers }
+    );
+  }
+
+  const parsedSalaryRange = parseOptionalStringField(
+    body.salaryRange,
+    MAX_SALARY_RANGE_LENGTH,
+    "salaryRange"
+  );
+  if (!parsedSalaryRange.ok) {
+    return NextResponse.json(
+      { error: parsedSalaryRange.error },
+      { status: 400, headers }
+    );
+  }
+
   const status = parseStatus(body.status, "WISHLIST");
   const updateIfExists = body.updateIfExists === true;
 
@@ -154,7 +244,17 @@ export async function POST(request: Request) {
 
   const existing = await prisma.application.findMany({
     where: { userId, archivedAt: null },
-    select: { id: true, company: true, role: true, url: true, status: true, notes: true },
+    select: {
+      id: true,
+      company: true,
+      role: true,
+      url: true,
+      status: true,
+      notes: true,
+      location: true,
+      workMode: true,
+      salaryRange: true,
+    },
   });
 
   const duplicate = existing.find((row) => {
@@ -169,10 +269,37 @@ export async function POST(request: Request) {
       if (duplicate.status !== status) {
         await updateApplicationStatusRecord(userId, duplicate.id, status);
       }
+      const patchData: {
+        notes?: string | null;
+        location?: string | null;
+        workMode?: WorkMode | null;
+        salaryRange?: string | null;
+      } = {};
       if (notes !== null && notes !== duplicate.notes) {
-        await prisma.application.updateMany({
-          where: { id: duplicate.id, userId },
-          data: { notes },
+        patchData.notes = notes;
+      }
+      if (
+        body.location !== undefined &&
+        parsedLocation.value !== duplicate.location
+      ) {
+        patchData.location = parsedLocation.value;
+      }
+      if (
+        body.workMode !== undefined &&
+        parsedWorkMode.value !== duplicate.workMode
+      ) {
+        patchData.workMode = parsedWorkMode.value;
+      }
+      if (
+        body.salaryRange !== undefined &&
+        parsedSalaryRange.value !== duplicate.salaryRange
+      ) {
+        patchData.salaryRange = parsedSalaryRange.value;
+      }
+      if (Object.keys(patchData).length > 0) {
+        await prisma.application.update({
+          where: { id: duplicate.id },
+          data: patchData,
         });
       }
       return NextResponse.json(
@@ -205,6 +332,9 @@ export async function POST(request: Request) {
     notes,
     status,
     appliedAt: status === "APPLIED" ? new Date() : null,
+    location: parsedLocation.value,
+    workMode: parsedWorkMode.value,
+    salaryRange: parsedSalaryRange.value,
   });
 
   return NextResponse.json(
@@ -254,9 +384,55 @@ export async function PATCH(request: Request) {
     );
   }
 
+  const parsedLocation =
+    body.location !== undefined
+      ? parseOptionalStringField(
+          body.location,
+          MAX_LOCATION_LENGTH,
+          "location"
+        )
+      : null;
+  if (parsedLocation && !parsedLocation.ok) {
+    return NextResponse.json(
+      { error: parsedLocation.error },
+      { status: 400, headers }
+    );
+  }
+
+  const parsedWorkMode =
+    body.workMode !== undefined ? parseOptionalWorkMode(body.workMode) : null;
+  if (parsedWorkMode && !parsedWorkMode.ok) {
+    return NextResponse.json(
+      { error: parsedWorkMode.error },
+      { status: 400, headers }
+    );
+  }
+
+  const parsedSalaryRange =
+    body.salaryRange !== undefined
+      ? parseOptionalStringField(
+          body.salaryRange,
+          MAX_SALARY_RANGE_LENGTH,
+          "salaryRange"
+        )
+      : null;
+  if (parsedSalaryRange && !parsedSalaryRange.ok) {
+    return NextResponse.json(
+      { error: parsedSalaryRange.error },
+      { status: 400, headers }
+    );
+  }
+
   const existing = await prisma.application.findFirst({
     where: { id, userId, archivedAt: null },
-    select: { id: true, status: true, notes: true },
+    select: {
+      id: true,
+      status: true,
+      notes: true,
+      location: true,
+      workMode: true,
+      salaryRange: true,
+    },
   });
   if (!existing) {
     return NextResponse.json(
@@ -271,14 +447,43 @@ export async function PATCH(request: Request) {
     await updateApplicationStatusRecord(userId, existing.id, nextStatus);
   }
 
+  const updateData: {
+    notes?: string | null;
+    location?: string | null;
+    workMode?: WorkMode | null;
+    salaryRange?: string | null;
+  } = {};
+
   let nextNotes = existing.notes ?? "";
   if (typeof body.notes === "string") {
     const trimmed = body.notes.trim().slice(0, 2000);
-    await prisma.application.updateMany({
-      where: { id: existing.id, userId },
-      data: { notes: trimmed || null },
-    });
+    updateData.notes = trimmed || null;
     nextNotes = trimmed;
+  }
+
+  let nextLocation = existing.location;
+  if (parsedLocation && parsedLocation.ok) {
+    updateData.location = parsedLocation.value;
+    nextLocation = parsedLocation.value;
+  }
+
+  let nextWorkMode = existing.workMode;
+  if (parsedWorkMode && parsedWorkMode.ok) {
+    updateData.workMode = parsedWorkMode.value;
+    nextWorkMode = parsedWorkMode.value;
+  }
+
+  let nextSalaryRange = existing.salaryRange;
+  if (parsedSalaryRange && parsedSalaryRange.ok) {
+    updateData.salaryRange = parsedSalaryRange.value;
+    nextSalaryRange = parsedSalaryRange.value;
+  }
+
+  if (Object.keys(updateData).length > 0) {
+    await prisma.application.update({
+      where: { id: existing.id },
+      data: updateData,
+    });
   }
 
   return NextResponse.json(
@@ -287,6 +492,9 @@ export async function PATCH(request: Request) {
       id: existing.id,
       status: nextStatus,
       notes: nextNotes,
+      location: nextLocation,
+      workMode: nextWorkMode,
+      salaryRange: nextSalaryRange,
     },
     { status: 200, headers }
   );
