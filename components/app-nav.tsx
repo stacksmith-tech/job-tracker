@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BarChart3,
   BellRing,
   ChevronDown,
   Compass,
@@ -38,6 +39,12 @@ const PRIMARY_TABS = [
     href: "/applications/discover",
     label: "Discover",
     icon: Compass,
+    exact: false,
+  },
+  {
+    href: "/applications/analytics",
+    label: "Analytics",
+    icon: BarChart3,
     exact: false,
   },
 ] as const;
@@ -497,7 +504,7 @@ export function AppNav({
         aria-label="Primary navigation"
         className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/85 lg:hidden"
       >
-        <div className="mx-auto grid max-w-xl grid-cols-4 px-1 py-1.5">
+        <div className="mx-auto grid max-w-xl grid-cols-5 px-1 py-1.5">
           {PRIMARY_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = isActive(pathname, tab.href, tab.exact);
