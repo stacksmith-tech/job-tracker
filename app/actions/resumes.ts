@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireUserId } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
+import { getDefaultResume } from "@/lib/resumes";
 import {
   deleteResumeFile,
   identifyResume,
@@ -67,32 +68,35 @@ export async function uploadResume(
     };
   }
 
-  const previous = await prisma.resume.findUnique({
-    where: { userId },
-    select: { storedName: true, blobUrl: true },
-  });
+  const previous = await getDefaultResume(userId);
 
   try {
-    await prisma.resume.upsert({
-      where: { userId },
-      create: {
-        userId,
-        fileName,
-        storedName: stored.storedName,
-        pathname: stored.pathname,
-        blobUrl: stored.blobUrl,
-        mimeType: identified.mimeType,
-        sizeBytes: buffer.length,
-      },
-      update: {
-        fileName,
-        storedName: stored.storedName,
-        pathname: stored.pathname,
-        blobUrl: stored.blobUrl,
-        mimeType: identified.mimeType,
-        sizeBytes: buffer.length,
-      },
-    });
+    if (previous) {
+      await prisma.resume.update({
+        where: { id: previous.id },
+        data: {
+          fileName,
+          storedName: stored.storedName,
+          pathname: stored.pathname,
+          blobUrl: stored.blobUrl,
+          mimeType: identified.mimeType,
+          sizeBytes: buffer.length,
+        },
+      });
+    } else {
+      await prisma.resume.create({
+        data: {
+          userId,
+          isDefault: true,
+          fileName,
+          storedName: stored.storedName,
+          pathname: stored.pathname,
+          blobUrl: stored.blobUrl,
+          mimeType: identified.mimeType,
+          sizeBytes: buffer.length,
+        },
+      });
+    }
   } catch {
     await deleteResumeFile(userId, stored.storedName, stored.blobUrl).catch(() => {});
     return {
@@ -112,9 +116,7 @@ export async function uploadResume(
 
 export async function deleteResume() {
   const userId = await requireUserId();
-  const existing = await prisma.resume.findUnique({
-    where: { userId },
-  });
+  const existing = await getDefaultResume(userId);
 
   if (!existing) return;
 

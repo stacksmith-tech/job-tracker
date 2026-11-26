@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUserId } from "@/lib/current-user";
-import { prisma } from "@/lib/db";
 import { postingUrl } from "@/lib/job-url";
 import { upsertProfileRecord } from "@/lib/profile-store";
+import { getDefaultResume } from "@/lib/resumes";
 import type { ParsedProfile } from "@/lib/resume-profile";
 import { parseResumeText } from "@/lib/resume-profile";
 import { extractResumeText, ResumeTextError } from "@/lib/resume-text";
@@ -71,9 +71,7 @@ export async function parseResume(
   void prev;
   void formData;
   const userId = await requireUserId();
-  const resume = await prisma.resume.findUnique({
-    where: { userId },
-  });
+  const resume = await getDefaultResume(userId);
 
   if (!resume) {
     return { error: "Upload a resume first." };

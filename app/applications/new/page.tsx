@@ -12,18 +12,17 @@ import {
 } from "@/components/ui/card";
 import { PageShell } from "@/components/page-shell";
 import { runDb } from "@/lib/db";
+import { getDefaultResume } from "@/lib/resumes";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewApplicationPage() {
   const userId = await requireUserId();
-  const loaded = await runDb((db) =>
-    db.resume.findUnique({
-      where: { userId },
-      select: { id: true, fileName: true },
-    })
-  );
+  const loaded = await runDb(async () => {
+    const resume = await getDefaultResume(userId);
+    return resume ? { id: resume.id, fileName: resume.fileName } : null;
+  });
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }

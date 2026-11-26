@@ -12,6 +12,7 @@ import {
 import { PageShell } from "@/components/page-shell";
 import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
+import { getDefaultResume } from "@/lib/resumes";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 
 export const dynamic = "force-dynamic";
@@ -25,10 +26,7 @@ export default async function ProfileSettingsPage() {
         select: { email: true },
       }),
       db.profile.findUnique({ where: { userId } }),
-      db.resume.findUnique({
-        where: { userId },
-        select: { id: true },
-      }),
+      getDefaultResume(userId),
       db.apiToken.findMany({
         where: { userId },
         orderBy: { createdAt: "desc" },

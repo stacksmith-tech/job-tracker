@@ -11,6 +11,7 @@ import {
 import { PageShell } from "@/components/page-shell";
 import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
+import { getDefaultResume } from "@/lib/resumes";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 import { formatBytes, resumeKindLabel } from "@/lib/resume-storage";
 import { Badge } from "@/components/ui/badge";
@@ -19,11 +20,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ResumeSettingsPage() {
   const userId = await requireUserId();
-  const loaded = await runDb((db) =>
-    db.resume.findUnique({
-      where: { userId },
-    })
-  );
+  const loaded = await runDb(() => getDefaultResume(userId));
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }

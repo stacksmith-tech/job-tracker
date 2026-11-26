@@ -1,4 +1,4 @@
-import type { ApplicationStatus } from "@prisma/client";
+import type { ApplicationStatus, WorkMode } from "@prisma/client";
 import { resolveAppliedAt } from "@/lib/application-status";
 import { prisma } from "@/lib/db";
 import {
@@ -14,6 +14,11 @@ export type ApplicationWriteData = {
   status: ApplicationStatus;
   appliedAt: Date | null;
   resumeId?: string | null;
+  location?: string | null;
+  workMode?: WorkMode | null;
+  salaryRange?: string | null;
+  interviewAt?: Date | null;
+  interviewRound?: string | null;
 };
 
 export async function createApplicationRecord(

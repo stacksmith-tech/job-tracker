@@ -3,7 +3,7 @@ import {
   authenticateApiToken,
   extensionCorsHeaders,
 } from "@/lib/api-token";
-import { prisma } from "@/lib/db";
+import { getDefaultResume } from "@/lib/resumes";
 import { readResumeFile, resumeDownloadHeaders } from "@/lib/resume-storage";
 
 export const dynamic = "force-dynamic";
@@ -25,9 +25,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const resume = await prisma.resume.findUnique({
-    where: { userId },
-  });
+  const resume = await getDefaultResume(userId);
 
   if (!resume) {
     return NextResponse.json(

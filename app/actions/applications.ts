@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ApplicationStatus } from "@prisma/client";
 import { requireUserId } from "@/lib/current-user";
-import { prisma } from "@/lib/db";
+import { getDefaultResume } from "@/lib/resumes";
 import { isApplicationStatus } from "@/lib/application-status";
 import { postingUrl } from "@/lib/job-url";
 import {
@@ -134,10 +134,7 @@ function parseApplicationFields(formData: FormData): ParsedApplication {
 
 async function attachedResumeId(userId: string, formData: FormData) {
   if (formData.get("attachResume") !== "on") return null;
-  const resume = await prisma.resume.findUnique({
-    where: { userId },
-    select: { id: true },
-  });
+  const resume = await getDefaultResume(userId);
   return resume?.id ?? null;
 }
 

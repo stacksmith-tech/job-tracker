@@ -21,6 +21,7 @@ import { requireUserId } from "@/lib/current-user";
 import { statusLabel, toDateInputValue } from "@/lib/application-status";
 import { postingUrl } from "@/lib/job-url";
 import { runDb } from "@/lib/db";
+import { getDefaultResume } from "@/lib/resumes";
 import {
   buildFollowUpDraft,
   evaluateApplicationRadar,
@@ -55,10 +56,9 @@ export default async function ApplicationDetailPage({
     }
     await migrateLegacyNotes(userId, application.id);
     const [currentResume, notes, profile] = await Promise.all([
-      db.resume.findUnique({
-        where: { userId },
-        select: { id: true, fileName: true },
-      }),
+      getDefaultResume(userId).then((resume) =>
+        resume ? { id: resume.id, fileName: resume.fileName } : null
+      ),
       listApplicationNotes(userId, application.id),
       db.profile.findUnique({
         where: { userId },

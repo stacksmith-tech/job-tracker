@@ -5,6 +5,7 @@ import {
 } from "@/lib/api-token";
 import { prisma } from "@/lib/db";
 import { cleanSkillLabel } from "@/lib/job-matcher";
+import { getDefaultResume } from "@/lib/resumes";
 
 export const dynamic = "force-dynamic";
 
@@ -51,10 +52,7 @@ export async function GET(request: Request) {
       select: { email: true, name: true },
     }),
     prisma.profile.findUnique({ where: { userId } }),
-    prisma.resume.findUnique({
-      where: { userId },
-      select: { id: true, fileName: true, mimeType: true, sizeBytes: true },
-    }),
+    getDefaultResume(userId),
     prisma.application.groupBy({
       by: ["status"],
       where: { userId, archivedAt: null },

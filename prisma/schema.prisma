@@ -56,9 +56,17 @@ enum ApplicationStatus {
   REJECTED
 }
 
+enum WorkMode {
+  REMOTE
+  HYBRID
+  ONSITE
+}
+
 model Resume {
   id         String   @id @default(cuid())
-  userId     String   @unique
+  userId     String
+  label      String   @default("Default")
+  isDefault  Boolean  @default(false)
   fileName   String
   storedName String
   pathname   String?
@@ -81,6 +89,11 @@ model Application {
   url              String?
   status           ApplicationStatus @default(WISHLIST)
   notes            String?
+  location         String?
+  workMode         WorkMode?
+  salaryRange      String?
+  interviewAt      DateTime?
+  interviewRound   String?
   appliedAt        DateTime?
   followUpAt       DateTime?
   lastFollowedUpAt DateTime?
@@ -110,19 +123,21 @@ model ApplicationNote {
 }
 
 model Profile {
-  id          String   @id @default(cuid())
-  userId      String   @unique
-  fullName    String?
-  email       String?
-  phone       String?
-  location    String?
-  linkedinUrl String?
-  githubUrl   String?
-  headline    String?
-  summary     String?
-  skills      String[]
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  fullName          String?
+  email             String?
+  phone             String?
+  location          String?
+  linkedinUrl       String?
+  githubUrl         String?
+  headline          String?
+  summary           String?
+  skills            String[]
+  weeklyDigestOptIn Boolean   @default(false)
+  lastDigestSentAt  DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@index([userId])
 }
