@@ -217,17 +217,25 @@
 
     const formatJsonLdSalary = (baseSalary) => {
       if (!baseSalary || typeof baseSalary !== "object") return "";
-      const currency = baseSalary.currency === "USD" || !baseSalary.currency ? "$" : `${baseSalary.currency} `;
+      const parseSalaryNum = (v) => {
+        if (v === null || v === undefined || String(v).trim() === "") return null;
+        const n = Number(v);
+        return Number.isFinite(n) && n > 0 ? n : null;
+      };
+      const currency =
+        baseSalary.currency === "USD" || !baseSalary.currency
+          ? "$"
+          : `${baseSalary.currency} `;
       const val = baseSalary.value || baseSalary;
-      const min = val.minValue;
-      const max = val.maxValue;
-      const single = val.value;
+      const min = parseSalaryNum(val.minValue);
+      const max = parseSalaryNum(val.maxValue);
+      const single = parseSalaryNum(val.value);
       const unit = val.unitText ? `/${String(val.unitText).toLowerCase()}` : "";
-      if (min != null && max != null) {
-        return `${currency}${Number(min).toLocaleString()} - ${currency}${Number(max).toLocaleString()}${unit}`;
+      if (min !== null && max !== null) {
+        return `${currency}${min.toLocaleString()} - ${currency}${max.toLocaleString()}${unit}`;
       }
-      if (single != null) {
-        return `${currency}${Number(single).toLocaleString()}${unit}`;
+      if (single !== null) {
+        return `${currency}${single.toLocaleString()}${unit}`;
       }
       return "";
     };
@@ -483,7 +491,9 @@
         '[data-test="employer-name"]',
         '[class*="EmployerProfile_employerNameHeading"]',
         '[class*="EmployerProfile_employerName"]',
-      ]).replace(/\s*\d(?:\.\d)?\s*★?.*$/, "");
+      ])
+        .replace(/\s*[1-5](?:\.\d)?\s*★.*$/, "")
+        .replace(/\s+[1-5]\.\d\s*$/, "");
       const location = pick([
         '[data-test="location"]',
         '[data-test="emp-location"]',

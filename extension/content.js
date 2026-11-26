@@ -794,11 +794,28 @@
     }
   }
 
+  function onPageHide(e) {
+    if (e?.persisted) {
+      stopObserver();
+    } else {
+      teardown(false);
+    }
+  }
+
+  function onPageShow(e) {
+    if (e?.persisted && !state.dismissed && !state.invalidated) {
+      if (!document.hidden) startObserver();
+      refreshPageContext(true);
+    }
+  }
+
   function teardown(invalidated) {
     if (invalidated) state.invalidated = true;
     stopObserver();
     window.removeEventListener("popstate", onNavEvent);
     window.removeEventListener("hashchange", onNavEvent);
+    window.removeEventListener("pagehide", onPageHide);
+    window.removeEventListener("pageshow", onPageShow);
     document.removeEventListener("visibilitychange", onVisibilityChange);
     if (chrome.storage?.onChanged) {
       chrome.storage.onChanged.removeListener(onStorageChanged);
@@ -808,8 +825,9 @@
   document.documentElement.appendChild(host);
   window.addEventListener("popstate", onNavEvent);
   window.addEventListener("hashchange", onNavEvent);
+  window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("pageshow", onPageShow);
   document.addEventListener("visibilitychange", onVisibilityChange);
-  window.addEventListener("pagehide", () => teardown(false), { once: true });
   if (chrome.storage?.onChanged) {
     chrome.storage.onChanged.addListener(onStorageChanged);
   }

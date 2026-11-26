@@ -469,11 +469,39 @@ function injectedAutofillFrame(profile, extraAnswers, resumePayload) {
 
   const portfolioOrGithub = extra.portfolioUrl || prof.githubUrl || "";
 
+  function isFullNameField(el, signal) {
+    if (/first.?name|given.?name|\bfname\b|last.?name|family.?name|surname|\blname\b/.test(signal)) {
+      return false;
+    }
+    if (/full.?name|your.?name|legal.?name|candidate.?name|applicant.?name/.test(signal)) {
+      return true;
+    }
+    const autoTokens = String(el.getAttribute("autocomplete") || "")
+      .trim()
+      .toLowerCase()
+      .split(/\s+/);
+    if (autoTokens.includes("name")) return true;
+    const rawName = String(el.name || "").trim().toLowerCase();
+    const rawId = String(el.id || "").trim().toLowerCase();
+    if (
+      rawName === "name" ||
+      rawId === "name" ||
+      /\[name\]$|\.name$/.test(rawName)
+    ) {
+      return true;
+    }
+    const directLabel = getDirectLabelText(el).replace(/\s+/g, " ").trim().toLowerCase();
+    if (/^(?:full\s+|your\s+|legal\s+)?name(?:\s*[*✱]|\s*\(required\))?$/i.test(directLabel)) {
+      return true;
+    }
+    return false;
+  }
+
   const textRules = [
     { match: /first.?name|given.?name|\bfname\b/, value: prof.firstName, allowTextarea: false },
     { match: /last.?name|family.?name|surname|\blname\b/, value: prof.lastName, allowTextarea: false },
     {
-      match: /full.?name|your.?name|legal.?name|candidate.?name|applicant.?name|^name$/,
+      matchFn: isFullNameField,
       value: prof.fullName,
       allowTextarea: false,
     },
@@ -538,7 +566,10 @@ function injectedAutofillFrame(profile, extraAnswers, resumePayload) {
       if (!rule.value) continue;
       if (isTextarea && !rule.allowTextarea) continue;
       if (!isTextarea && rule.textareaOnly && !/\bsummary\b|\bbio\b/.test(signal)) continue;
-      if (rule.match.test(signal)) {
+      const matched = rule.matchFn
+        ? rule.matchFn(input, signal)
+        : rule.match.test(signal);
+      if (matched) {
         const cleaned = sanitizeForInputType(input, rule.value);
         if (!cleaned) break;
         setNativeValue(input, cleaned);
