@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import type { WorkMode } from "@prisma/client";
 import { stripHtml } from "@/lib/job-matcher";
 import { titleCaseCompany } from "@/lib/job-feeds";
 
@@ -8,6 +9,8 @@ export type ImportedJobMeta = {
   role: string;
   url: string;
   location: string | null;
+  workMode: WorkMode | null;
+  salaryRange: string | null;
   descriptionText: string;
   source: "greenhouse" | "lever" | "ashby" | "json-ld" | "meta";
 };
@@ -396,6 +399,196 @@ function splitRoleAndCompany(title: string, fallbackHost: string): {
   return { role: clean, company: titleCaseCompany(hostLabel) };
 }
 
+function normalizeWorkModeValue(raw: unknown): WorkMode | null {
+  if (typeof raw !== "string") return null;
+  const lower = raw.trim().toLowerCase();
+  if (!lower) return null;
+  if (lower.includes("hybrid")) return "HYBRID";
+  if (
+    lower.includes("telecommute") ||
+    lower.includes("remote") ||
+    lower.includes("work from home")
+  ) {
+    return "REMOTE";
+  }
+  if (
+    lower.includes("on-site") ||
+    lower.includes("onsite") ||
+    lower.includes("on site") ||
+    lower.includes("in-office") ||
+    lower.includes("in office") ||
+    lower.includes("in-person") ||
+    lower.includes("in person")
+  ) {
+    return "ONSITE";
+  }
+  return null;
+}
+
+function inferWorkMode(options: {
+  explicit?: unknown;
+  location?: string | null;
+  title?: string | null;
+  description?: string | null;
+}): WorkMode | null {
+  if (Array.isArray(options.explicit)) {
+    for (const item of options.explicit) {
+      const found = normalizeWorkModeValue(item);
+      if (found) return found;
+    }
+  } else {
+    const explicitMode = normalizeWorkModeValue(options.explicit);
+    if (explicitMode) return explicitMode;
+  }
+
+  const loc = options.location?.trim() ?? "";
+  if (loc) {
+    const fromLoc = normalizeWorkModeValue(loc);
+    if (fromLoc) return fromLoc;
+  }
+
+  const title = options.title?.trim() ?? "";
+  if (title) {
+    if (/\bhybrid\b/i.test(title)) return "HYBRID";
+    if (/\bremote\b/i.test(title)) return "REMOTE";
+    if (/\b(?:on[\s-]?site|in[\s-]?office)\b/i.test(title)) return "ONSITE";
+  }
+
+  const desc = options.description?.slice(0, 1500) ?? "";
+  if (desc) {
+    if (/\bhybrid\b/i.test(desc)) return "HYBRID";
+    if (
+      /\b(?:fully\s+remote|100%\s*remote|remote[\s-]first|remote[\s-]only|work\s+from\s+home)\b/i.test(
+        desc
+      )
+    ) {
+      return "REMOTE";
+    }
+    if (/\b(?:on[\s-]?site|in[\s-]?office)\b/i.test(desc)) return "ONSITE";
+  }
+
+  return null;
+}
+
+function currencySymbol(code: string | undefined): string {
+  const upper = (code ?? "USD").trim().toUpperCase();
+  switch (upper) {
+    case "USD":
+    case "$":
+      return "$";
+    case "EUR":
+      return "€";
+    case "GBP":
+      return "£";
+    case "CAD":
+      return "CA$";
+    case "AUD":
+      return "A$";
+    default:
+      return upper ? `${upper} ` : "$";
+  }
+}
+
+function formatMoneyAmount(amount: number, symbol: string): string {
+  if (amount >= 10_000) {
+    const k = amount / 1000;
+    const formatted = Number.isInteger(k)
+      ? `${k}k`
+      : `${Number(k.toFixed(1))}k`;
+    return `${symbol}${formatted}`;
+  }
+  return `${symbol}${Math.round(amount).toLocaleString("en-US")}`;
+}
+
+function parseFiniteNumber(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+  if (typeof raw === "string") {
+    const cleaned = raw.replace(/[^0-9.]/g, "");
+    if (!cleaned) return null;
+    const parsed = Number(cleaned);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return null;
+}
+
+function extractJsonLdSalaryRange(rawSalary: unknown): string | null {
+  if (!rawSalary) return null;
+  if (Array.isArray(rawSalary)) {
+    for (const item of rawSalary) {
+      const found = extractJsonLdSalaryRange(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (typeof rawSalary === "string") {
+    const cleaned = decodeHtmlEntities(rawSalary).slice(0, 80);
+    return cleaned || null;
+  }
+  if (typeof rawSalary !== "object") return null;
+
+  const record = rawSalary as Record<string, unknown>;
+  const symbol = currencySymbol(
+    typeof record.currency === "string" ? record.currency : undefined
+  );
+
+  const val = record.value;
+  let minNum: number | null = null;
+  let maxNum: number | null = null;
+  let singleNum: number | null = null;
+  let unitText = "";
+
+  if (val && typeof val === "object" && !Array.isArray(val)) {
+    const qv = val as Record<string, unknown>;
+    minNum = parseFiniteNumber(qv.minValue);
+    maxNum = parseFiniteNumber(qv.maxValue);
+    singleNum = parseFiniteNumber(qv.value);
+    if (typeof qv.unitText === "string") unitText = qv.unitText.trim().toUpperCase();
+  } else {
+    singleNum = parseFiniteNumber(val);
+    minNum = parseFiniteNumber(record.minValue);
+    maxNum = parseFiniteNumber(record.maxValue);
+    if (typeof record.unitText === "string") {
+      unitText = record.unitText.trim().toUpperCase();
+    }
+  }
+
+  const unitSuffix =
+    unitText === "HOUR" || unitText === "HOURLY"
+      ? "/hr"
+      : unitText === "MONTH" || unitText === "MONTHLY"
+        ? "/mo"
+        : "";
+
+  if (minNum != null && maxNum != null) {
+    const lo = Math.min(minNum, maxNum);
+    const hi = Math.max(minNum, maxNum);
+    if (lo === hi) {
+      return `${formatMoneyAmount(lo, symbol)}${unitSuffix}`.slice(0, 80);
+    }
+    return `${formatMoneyAmount(lo, symbol)} – ${formatMoneyAmount(hi, symbol)}${unitSuffix}`.slice(
+      0,
+      80
+    );
+  }
+
+  const exact = singleNum ?? minNum ?? maxNum;
+  if (exact != null) {
+    return `${formatMoneyAmount(exact, symbol)}${unitSuffix}`.slice(0, 80);
+  }
+
+  return null;
+}
+
+function extractTextSalaryRange(text: string): string | null {
+  if (!text) return null;
+  // Match ranges like "$150,000 - $180,000", "$150k – $180k", "€80k - €100k", "$60 - $80/hr"
+  const rangeRe =
+    /([$€£]\s?\d{2,3}(?:,\d{3})+(?:\.\d+)?|\b(?:USD|EUR|GBP|CAD)\s?\d{2,3}(?:,\d{3})+|\$\s?\d{2,3}(?:\.\d+)?\s?[kK])\s*(?:-|–|—|to)\s*([$€£]?\s?\d{2,3}(?:,\d{3})+(?:\.\d+)?|\$?\s?\d{2,3}(?:\.\d+)?\s?[kK])(?:\s*\/?\s*(?:yr|year|annually|hr|hour|mo|month))?/i;
+  const match = text.match(rangeRe);
+  if (!match?.[0]) return null;
+  return match[0].replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
 export function parseJobPostingHtml(
   html: string,
   url: string
@@ -443,12 +636,24 @@ export function parseJobPostingHtml(
         }
       }
 
+      const workMode = inferWorkMode({
+        explicit: job.jobLocationType,
+        location,
+        title: role,
+        description: descriptionText,
+      });
+      const salaryRange =
+        extractJsonLdSalaryRange(job.baseSalary ?? job.estimatedSalary) ??
+        extractTextSalaryRange(descriptionText);
+
       if (role && company) {
         return {
           company,
           role,
           url,
           location,
+          workMode,
+          salaryRange,
           descriptionText,
           source: "json-ld",
         };
@@ -475,12 +680,21 @@ export function parseJobPostingHtml(
   const role = split.role;
   if (!role || !company) return null;
 
+  const descriptionText = stripHtml(`${ogDesc} ${rawTitle}`).slice(0, 3000);
+  const workMode = inferWorkMode({
+    title: rawTitle,
+    description: ogDesc,
+  });
+  const salaryRange = extractTextSalaryRange(`${rawTitle} ${ogDesc}`);
+
   return {
     company,
     role,
     url,
     location: null,
-    descriptionText: stripHtml(`${ogDesc} ${rawTitle}`).slice(0, 3000),
+    workMode,
+    salaryRange,
+    descriptionText,
     source: "meta",
   };
 }
@@ -526,12 +740,21 @@ export async function fetchJobFromUrl(
         const safeUrl =
           (data.absolute_url ? isSafePublicHttpUrl(data.absolute_url)?.toString() : null) ??
           href;
+        const location = data.location?.name?.trim() || null;
+        const role = decodeHtmlEntities(data.title);
+        const descriptionText = stripHtml(data.content ?? "").slice(0, 5000);
         return {
           company: titleCaseCompany(ghMatch[1]),
-          role: decodeHtmlEntities(data.title),
+          role,
           url: safeUrl,
-          location: data.location?.name?.trim() || null,
-          descriptionText: stripHtml(data.content ?? "").slice(0, 5000),
+          location,
+          workMode: inferWorkMode({
+            location,
+            title: role,
+            description: descriptionText,
+          }),
+          salaryRange: extractTextSalaryRange(descriptionText),
+          descriptionText,
           source: "greenhouse",
         };
       }
@@ -552,7 +775,9 @@ export async function fetchJobFromUrl(
         text?: string;
         descriptionPlain?: string;
         hostedUrl?: string;
+        workplaceType?: string;
         categories?: { location?: string };
+        salaryRange?: { min?: number; max?: number; currency?: string; interval?: string };
       }>(
         `https://api.lever.co/v0/postings/${encodeURIComponent(leverMatch[1])}/${encodeURIComponent(leverMatch[2])}`
       );
@@ -560,12 +785,30 @@ export async function fetchJobFromUrl(
         const safeUrl =
           (data.hostedUrl ? isSafePublicHttpUrl(data.hostedUrl)?.toString() : null) ??
           href;
+        const location = data.categories?.location?.trim() || null;
+        const role = data.text.trim();
+        const descriptionText = (data.descriptionPlain ?? "").slice(0, 5000);
+        const leverSalary = data.salaryRange
+          ? extractJsonLdSalaryRange({
+              currency: data.salaryRange.currency,
+              minValue: data.salaryRange.min,
+              maxValue: data.salaryRange.max,
+              unitText: data.salaryRange.interval,
+            })
+          : null;
         return {
           company: titleCaseCompany(leverMatch[1]),
-          role: data.text.trim(),
+          role,
           url: safeUrl,
-          location: data.categories?.location?.trim() || null,
-          descriptionText: (data.descriptionPlain ?? "").slice(0, 5000),
+          location,
+          workMode: inferWorkMode({
+            explicit: data.workplaceType,
+            location,
+            title: role,
+            description: descriptionText,
+          }),
+          salaryRange: leverSalary ?? extractTextSalaryRange(descriptionText),
+          descriptionText,
           source: "lever",
         };
       }
@@ -588,6 +831,9 @@ export async function fetchJobFromUrl(
           title: string;
           jobUrl: string;
           location?: string;
+          isRemote?: boolean;
+          workplaceType?: string;
+          compensation?: { compensationTierSummary?: string };
           descriptionPlain?: string;
         }>;
       }>(
@@ -598,12 +844,27 @@ export async function fetchJobFromUrl(
         const safeUrl =
           (found.jobUrl ? isSafePublicHttpUrl(found.jobUrl)?.toString() : null) ??
           href;
+        const location = found.location?.trim() || null;
+        const role = found.title.trim();
+        const descriptionText = (found.descriptionPlain ?? "").slice(0, 5000);
+        const explicitMode =
+          found.workplaceType ?? (found.isRemote ? "REMOTE" : undefined);
+        const ashbySalary =
+          found.compensation?.compensationTierSummary?.trim().slice(0, 80) ||
+          null;
         return {
           company: titleCaseCompany(ashbyMatch[1]),
-          role: found.title.trim(),
+          role,
           url: safeUrl,
-          location: found.location?.trim() || null,
-          descriptionText: (found.descriptionPlain ?? "").slice(0, 5000),
+          location,
+          workMode: inferWorkMode({
+            explicit: explicitMode,
+            location,
+            title: role,
+            description: descriptionText,
+          }),
+          salaryRange: ashbySalary ?? extractTextSalaryRange(descriptionText),
+          descriptionText,
           source: "ashby",
         };
       }

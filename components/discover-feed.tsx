@@ -130,6 +130,9 @@ function JobResultCard({
         role: job.role,
         url: job.url,
         status,
+        location: job.location || null,
+        workMode: job.remote ? "REMOTE" : null,
+        salaryRange: job.salary || null,
         note:
           job.matchedSkills.length > 0
             ? `Discovered via ${SOURCE_LABELS[job.source]} (${job.matchScore}% match: ${job.matchedSkills.join(", ")})`

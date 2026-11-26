@@ -1,10 +1,17 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import {
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
-import type { ApplicationStatus } from "@prisma/client";
-import { Sparkles, Wand2 } from "lucide-react";
+import type { ApplicationStatus, WorkMode } from "@prisma/client";
+import { Calendar, Sparkles, Wand2 } from "lucide-react";
 import type { ApplicationFormState } from "@/app/actions/applications";
 import {
   importJobFromUrl,
@@ -28,6 +35,32 @@ import {
 } from "@/components/ui/select";
 import { SubmitButton } from "@/components/submit-button";
 
+export type ResumeOption = {
+  id: string;
+  label: string;
+  fileName: string;
+  isDefault: boolean;
+};
+
+type WorkModeOptionValue = WorkMode | "UNSPECIFIED";
+
+const WORK_MODE_OPTIONS: ReadonlyArray<{
+  value: WorkModeOptionValue;
+  label: string;
+}> = [
+  { value: "UNSPECIFIED", label: "Unspecified" },
+  { value: "REMOTE", label: "Remote" },
+  { value: "HYBRID", label: "Hybrid" },
+  { value: "ONSITE", label: "On-site" },
+];
+
+const WORK_MODE_LABELS: Record<WorkModeOptionValue, string> = {
+  UNSPECIFIED: "Unspecified",
+  REMOTE: "Remote",
+  HYBRID: "Hybrid",
+  ONSITE: "On-site",
+};
+
 type ApplicationFormValues = {
   company?: string;
   role?: string;
@@ -36,7 +69,29 @@ type ApplicationFormValues = {
   status?: ApplicationStatus;
   appliedAt?: Date | null;
   resumeId?: string | null;
+  location?: string | null;
+  workMode?: WorkMode | null;
+  salaryRange?: string | null;
+  interviewAt?: Date | string | null;
+  interviewRound?: string | null;
 };
+
+const emptySubscribe = () => () => {};
+
+function toLocalDateTimeInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` +
+    `T${pad(date.getHours())}:${pad(date.getMinutes())}`
+  );
+}
+
+function tzOffsetForLocalDateTime(localValue: string): string {
+  if (!localValue) return "";
+  const parsed = new Date(localValue);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return String(parsed.getTimezoneOffset());
+}
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
@@ -52,6 +107,7 @@ export function ApplicationForm({
   values,
   submitLabel,
   footer,
+  resumes,
   currentResume,
   enableUrlImport = false,
 }: {
@@ -62,6 +118,7 @@ export function ApplicationForm({
   values?: ApplicationFormValues;
   submitLabel: string;
   footer?: ReactNode;
+  resumes?: ResumeOption[];
   currentResume?: { id: string; fileName: string } | null;
   enableUrlImport?: boolean;
 }) {
@@ -69,6 +126,34 @@ export function ApplicationForm({
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement>(null);
   const fieldErrors = state.fieldErrors ?? {};
+
+  const resumeOptions: ResumeOption[] =
+    resumes ??
+    (currentResume
+      ? [
+          {
+            id: currentResume.id,
+            label: "Default",
+            fileName: currentResume.fileName,
+            isDefault: true,
+          },
+        ]
+      : []);
+
+  const initialResumeId = (() => {
+    if (values !== undefined) {
+      if (
+        values.resumeId &&
+        resumeOptions.some((item) => item.id === values.resumeId)
+      ) {
+        return values.resumeId;
+      }
+      return "NONE";
+    }
+    const preferred =
+      resumeOptions.find((item) => item.isDefault) ?? resumeOptions[0];
+    return preferred?.id ?? "NONE";
+  })();
 
   const [company, setCompany] = useState(values?.company ?? "");
   const [role, setRole] = useState(values?.role ?? "");
@@ -79,12 +164,52 @@ export function ApplicationForm({
   const [appliedAt, setAppliedAt] = useState(
     toDateInputValue(values?.appliedAt ?? null)
   );
-  const [attachResume, setAttachResume] = useState(Boolean(values?.resumeId));
-  const [importUrl, setImportUrl] = useState("");
-  const [importFeedback, setImportFeedback] = useState<ImportJobUrlResult | null>(
+  const [location, setLocation] = useState(values?.location ?? "");
+  const [workMode, setWorkMode] = useState<WorkModeOptionValue>(
+    values?.workMode ?? "UNSPECIFIED"
+  );
+  const [salaryRange, setSalaryRange] = useState(values?.salaryRange ?? "");
+  const [interviewAtOverride, setInterviewAtOverride] = useState<string | null>(
     null
   );
+  const [interviewRound, setInterviewRound] = useState(
+    values?.interviewRound ?? ""
+  );
+  const [resumeId, setResumeId] = useState<string>(initialResumeId);
+  const [importUrl, setImportUrl] = useState("");
+  const [importFeedback, setImportFeedback] =
+    useState<ImportJobUrlResult | null>(null);
   const [isImporting, startImportTransition] = useTransition();
+  const isClient = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+
+  const initialInterviewIso =
+    values?.interviewAt instanceof Date
+      ? values.interviewAt.toISOString()
+      : typeof values?.interviewAt === "string"
+        ? values.interviewAt
+        : "";
+
+  const defaultInterviewAt = (() => {
+    if (!isClient || !initialInterviewIso) return "";
+    const parsed = new Date(initialInterviewIso);
+    return Number.isNaN(parsed.getTime())
+      ? ""
+      : toLocalDateTimeInputValue(parsed);
+  })();
+
+  const interviewAt =
+    interviewAtOverride !== null ? interviewAtOverride : defaultInterviewAt;
+  const interviewTzOffset = isClient
+    ? tzOffsetForLocalDateTime(interviewAt)
+    : "";
+
+  function handleInterviewAtChange(nextValue: string) {
+    setInterviewAtOverride(nextValue);
+  }
 
   function handleUrlImport() {
     if (!importUrl.trim()) return;
@@ -96,6 +221,9 @@ export function ApplicationForm({
         setCompany(result.company);
         setRole(result.role);
         setUrl(result.url);
+        if (result.location) setLocation(result.location);
+        if (result.workMode) setWorkMode(result.workMode);
+        if (result.salaryRange) setSalaryRange(result.salaryRange);
       }
     });
   }
@@ -118,6 +246,7 @@ export function ApplicationForm({
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable) &&
         containerRef.current &&
         !containerRef.current.contains(target)
@@ -126,7 +255,9 @@ export function ApplicationForm({
       }
       if (
         target &&
-        (target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
       ) {
         target.blur();
       }
@@ -183,6 +314,12 @@ export function ApplicationForm({
               <span className="font-medium text-emerald-700 dark:text-emerald-300">
                 Imported from {importFeedback.source}
                 {importFeedback.location ? ` · ${importFeedback.location}` : ""}
+                {importFeedback.workMode
+                  ? ` · ${WORK_MODE_LABELS[importFeedback.workMode]}`
+                  : ""}
+                {importFeedback.salaryRange
+                  ? ` · ${importFeedback.salaryRange}`
+                  : ""}
               </span>
               {importFeedback.matchScore !== null ? (
                 <Badge
@@ -204,130 +341,253 @@ export function ApplicationForm({
       ) : null}
 
       <form action={formAction} className="flex flex-col gap-4">
-      {state.error && !state.fieldErrors ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-        >
-          {state.error}
-        </p>
-      ) : null}
-
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="company">
-          Company <span aria-hidden="true" className="text-destructive">*</span>
-        </Label>
-        <Input
-          id="company"
-          name="company"
-          autoComplete="organization"
-          placeholder="Acme"
-          aria-required="true"
-          value={company}
-          onChange={(event) => setCompany(event.target.value)}
-          aria-invalid={Boolean(fieldErrors.company)}
-          aria-describedby={fieldErrors.company ? "company-error" : undefined}
+        <input
+          type="hidden"
+          name="interviewTzOffset"
+          value={interviewTzOffset}
         />
-        <FieldError id="company-error" message={fieldErrors.company} />
-      </div>
 
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="role">
-          Role <span aria-hidden="true" className="text-destructive">*</span>
-        </Label>
-        <Input
-          id="role"
-          name="role"
-          placeholder="Software Engineer"
-          aria-required="true"
-          value={role}
-          onChange={(event) => setRole(event.target.value)}
-          aria-invalid={Boolean(fieldErrors.role)}
-          aria-describedby={fieldErrors.role ? "role-error" : undefined}
-        />
-        <FieldError id="role-error" message={fieldErrors.role} />
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="url">Job URL</Label>
-        <Input
-          id="url"
-          name="url"
-          type="url"
-          placeholder="https://example.com/jobs/123"
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-        />
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="status">Status</Label>
-        <Select
-          name="status"
-          value={status}
-          onValueChange={(next) => {
-            if (next) setStatus(next as ApplicationStatus);
-          }}
-        >
-          <SelectTrigger
-            id="status"
-            className="w-full"
-            aria-invalid={Boolean(fieldErrors.status)}
-            aria-describedby={fieldErrors.status ? "status-error" : undefined}
+        {state.error && !state.fieldErrors ? (
+          <p
+            role="alert"
+            className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {APPLICATION_STATUSES.map((item) => (
-              <SelectItem key={item} value={item}>
-                {statusLabel(item)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <FieldError id="status-error" message={fieldErrors.status} />
-      </div>
+            {state.error}
+          </p>
+        ) : null}
 
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="appliedAt">Applied date</Label>
-        <Input
-          id="appliedAt"
-          name="appliedAt"
-          type="date"
-          value={appliedAt}
-          onChange={(event) => setAppliedAt(event.target.value)}
-          aria-invalid={Boolean(fieldErrors.appliedAt)}
-          aria-describedby={
-            fieldErrors.appliedAt ? "appliedAt-error" : undefined
-          }
-        />
-        <FieldError id="appliedAt-error" message={fieldErrors.appliedAt} />
-      </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="company">
+              Company{" "}
+              <span aria-hidden="true" className="text-destructive">
+                *
+              </span>
+            </Label>
+            <Input
+              id="company"
+              name="company"
+              autoComplete="organization"
+              placeholder="Acme"
+              aria-required="true"
+              value={company}
+              onChange={(event) => setCompany(event.target.value)}
+              aria-invalid={Boolean(fieldErrors.company)}
+              aria-describedby={
+                fieldErrors.company ? "company-error" : undefined
+              }
+            />
+            <FieldError id="company-error" message={fieldErrors.company} />
+          </div>
 
-      {currentResume ? (
-        <label className="flex items-start gap-2 text-sm">
-          <input
-            type="checkbox"
-            name="attachResume"
-            checked={attachResume}
-            onChange={(event) => setAttachResume(event.target.checked)}
-            className="mt-1"
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="role">
+              Role{" "}
+              <span aria-hidden="true" className="text-destructive">
+                *
+              </span>
+            </Label>
+            <Input
+              id="role"
+              name="role"
+              placeholder="Software Engineer"
+              aria-required="true"
+              value={role}
+              onChange={(event) => setRole(event.target.value)}
+              aria-invalid={Boolean(fieldErrors.role)}
+              aria-describedby={fieldErrors.role ? "role-error" : undefined}
+            />
+            <FieldError id="role-error" message={fieldErrors.role} />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="url">Job URL</Label>
+          <Input
+            id="url"
+            name="url"
+            type="url"
+            placeholder="https://example.com/jobs/123"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
           />
-          <span>
-            Use my current resume ({currentResume.fileName})
-          </span>
-        </label>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          No resume uploaded. Add one in Resume settings to attach it here.
-        </p>
-      )}
+        </div>
 
-      <div className="flex items-center justify-end gap-2 pt-2">
-        {footer}
-        <SubmitButton pendingLabel="Saving…">{submitLabel}</SubmitButton>
-      </div>
-    </form>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="status">Status</Label>
+            <Select
+              name="status"
+              value={status}
+              onValueChange={(next) => {
+                if (next) setStatus(next as ApplicationStatus);
+              }}
+            >
+              <SelectTrigger
+                id="status"
+                className="w-full"
+                aria-invalid={Boolean(fieldErrors.status)}
+                aria-describedby={
+                  fieldErrors.status ? "status-error" : undefined
+                }
+              >
+                <SelectValue>{statusLabel(status)}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {APPLICATION_STATUSES.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {statusLabel(item)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldError id="status-error" message={fieldErrors.status} />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="appliedAt">Applied date</Label>
+            <Input
+              id="appliedAt"
+              name="appliedAt"
+              type="date"
+              value={appliedAt}
+              onChange={(event) => setAppliedAt(event.target.value)}
+              aria-invalid={Boolean(fieldErrors.appliedAt)}
+              aria-describedby={
+                fieldErrors.appliedAt ? "appliedAt-error" : undefined
+              }
+            />
+            <FieldError id="appliedAt-error" message={fieldErrors.appliedAt} />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="location">Location</Label>
+            <Input
+              id="location"
+              name="location"
+              maxLength={120}
+              placeholder="e.g. San Francisco, CA or Remote (US)"
+              value={location}
+              onChange={(event) => setLocation(event.target.value)}
+            />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="workMode">Work mode</Label>
+            <Select
+              name="workMode"
+              value={workMode}
+              onValueChange={(next) => {
+                if (next) setWorkMode(next as WorkModeOptionValue);
+              }}
+            >
+              <SelectTrigger
+                id="workMode"
+                className="w-full"
+                aria-invalid={Boolean(fieldErrors.workMode)}
+                aria-describedby={
+                  fieldErrors.workMode ? "workMode-error" : undefined
+                }
+              >
+                <SelectValue>{WORK_MODE_LABELS[workMode]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {WORK_MODE_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldError id="workMode-error" message={fieldErrors.workMode} />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="salaryRange">Salary range</Label>
+          <Input
+            id="salaryRange"
+            name="salaryRange"
+            maxLength={80}
+            placeholder="e.g. $150k – $180k"
+            value={salaryRange}
+            onChange={(event) => setSalaryRange(event.target.value)}
+          />
+        </div>
+
+        <div className="rounded-lg border bg-muted/20 p-3.5">
+          <div className="mb-3 flex items-center gap-1.5 text-xs font-medium text-foreground">
+            <Calendar aria-hidden="true" className="size-3.5 text-sky-600 dark:text-sky-400" />
+            <span>Interview schedule (optional)</span>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="interviewAt">Interview date &amp; time</Label>
+              <Input
+                id="interviewAt"
+                name="interviewAt"
+                type="datetime-local"
+                value={interviewAt}
+                onChange={(event) => handleInterviewAtChange(event.target.value)}
+                aria-invalid={Boolean(fieldErrors.interviewAt)}
+                aria-describedby={
+                  fieldErrors.interviewAt ? "interviewAt-error" : undefined
+                }
+                className="bg-background"
+              />
+              <FieldError
+                id="interviewAt-error"
+                message={fieldErrors.interviewAt}
+              />
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="interviewRound">Interview round</Label>
+              <Input
+                id="interviewRound"
+                name="interviewRound"
+                maxLength={60}
+                placeholder="e.g. Phone Screen, Technical, Onsite"
+                value={interviewRound}
+                onChange={(event) => setInterviewRound(event.target.value)}
+                className="bg-background"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="resumeId">Resume version</Label>
+          {resumeOptions.length > 0 ? (
+            <select
+              id="resumeId"
+              name="resumeId"
+              value={resumeId}
+              onChange={(event) => setResumeId(event.target.value)}
+              className="flex h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+            >
+              <option value="NONE">None</option>
+              {resumeOptions.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label} — {item.fileName}
+                  {item.isDefault ? " (Default)" : ""}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No resume uploaded. Add one in Resume settings to attach it here.
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-2">
+          {footer}
+          <SubmitButton pendingLabel="Saving…">{submitLabel}</SubmitButton>
+        </div>
+      </form>
     </div>
   );
 }

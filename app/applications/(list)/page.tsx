@@ -1,4 +1,6 @@
 import Link from "next/link";
+import type { ApplicationStatus, WorkMode } from "@prisma/client";
+import { CalendarPlus, MapPin } from "lucide-react";
 import { ApplicationFilters } from "@/components/application-filters";
 import { ArchiveApplicationButton } from "@/components/archive-application-button";
 import { CompanyAvatar } from "@/components/company-avatar";
@@ -24,7 +26,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ApplicationStatus } from "@prisma/client";
 import { PageShell } from "@/components/page-shell";
 import {
   formatApplicationDate,
@@ -34,7 +35,6 @@ import {
 } from "@/lib/application-status";
 import {
   applicationListWhere,
-  applicationsHref,
   parseApplicationListQuery,
 } from "@/lib/application-query";
 import { requireUserId } from "@/lib/current-user";
@@ -45,16 +45,89 @@ import { DatabaseUnavailable } from "@/components/database-unavailable";
 
 export const dynamic = "force-dynamic";
 
+const WORK_MODES: readonly WorkMode[] = ["REMOTE", "HYBRID", "ONSITE"];
+
+function parseWorkModeFilter(
+  raw: string | string[] | undefined
+): WorkMode | undefined {
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  const normalized = first?.trim().toUpperCase();
+  if (!normalized) return undefined;
+  return (WORK_MODES as readonly string[]).includes(normalized)
+    ? (normalized as WorkMode)
+    : undefined;
+}
+
+function workModeLabel(mode: WorkMode): string {
+  switch (mode) {
+    case "REMOTE":
+      return "Remote";
+    case "HYBRID":
+      return "Hybrid";
+    case "ONSITE":
+      return "On-site";
+  }
+}
+
+function workModeBadgeClass(mode: WorkMode): string {
+  switch (mode) {
+    case "REMOTE":
+      return "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
+    case "HYBRID":
+      return "border-sky-500/35 bg-sky-500/10 text-sky-800 dark:text-sky-300";
+    case "ONSITE":
+      return "border-violet-500/35 bg-violet-500/10 text-violet-800 dark:text-violet-300";
+  }
+}
+
+function listFilterHref(options: {
+  q?: string;
+  status?: ApplicationStatus;
+  workMode?: WorkMode;
+  archived?: boolean;
+}): string {
+  const params = new URLSearchParams();
+  if (options.archived) params.set("archived", "1");
+  if (options.q) params.set("q", options.q);
+  if (options.status) params.set("status", options.status);
+  if (options.workMode) params.set("workMode", options.workMode);
+  const query = params.toString();
+  return query ? `/applications?${query}` : "/applications";
+}
+
+function isUpcomingInterview(interviewAt: Date | null, now: Date): boolean {
+  if (!interviewAt) return false;
+  return interviewAt.getTime() >= now.getTime() - 2 * 60 * 60 * 1000;
+}
+
+function formatShortInterview(date: Date): string {
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
 export default async function ApplicationsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string; archived?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    status?: string;
+    workMode?: string;
+    archived?: string;
+  }>;
 }) {
   const userId = await requireUserId();
-  const { q, status, archived } = parseApplicationListQuery(await searchParams);
-  const hasFilters = Boolean(q || status);
+  const resolvedParams = await searchParams;
+  const { q, status, archived } = parseApplicationListQuery(resolvedParams);
+  const workMode = parseWorkModeFilter(resolvedParams.workMode);
+  const hasFilters = Boolean(q || status || workMode);
 
-  const where = applicationListWhere(userId, q, status, archived);
+  const baseWhere = applicationListWhere(userId, q, status, archived);
+  const where = workMode ? { ...baseWhere, workMode } : baseWhere;
+
   const loaded = await runDb((db) =>
     Promise.all([
       db.application.findMany({
@@ -100,6 +173,7 @@ export default async function ApplicationsPage({
     total: totalCount,
     q,
     status,
+    workMode,
     archived,
   });
 
@@ -141,7 +215,9 @@ export default async function ApplicationsPage({
 
       <Card>
         <CardHeader>
-          <CardTitle>{archived ? "Archived applications" : "All applications"}</CardTitle>
+          <CardTitle>
+            {archived ? "Archived applications" : "All applications"}
+          </CardTitle>
           <CardDescription>{description}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -153,20 +229,62 @@ export default async function ApplicationsPage({
                 status={status}
                 archived={archived}
               />
-              {archivedCount > 0 || archived ? (
-                <Link
-                  href={applicationsHref("/applications", {
-                    q,
-                    status,
-                    archived: !archived,
-                  })}
-                  className={`${buttonVariants({ variant: "outline", size: "sm" })} self-start`}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  role="group"
+                  aria-label="Filter by work mode"
+                  className="flex flex-wrap items-center gap-1.5"
                 >
-                  {archived
-                    ? `Show active (${activeCount})`
-                    : `Show archived (${archivedCount})`}
-                </Link>
-              ) : null}
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Work mode:
+                  </span>
+                  <Link
+                    href={listFilterHref({ q, status, archived })}
+                    className={buttonVariants({
+                      variant: !workMode ? "secondary" : "outline",
+                      size: "xs",
+                    })}
+                  >
+                    All
+                  </Link>
+                  {WORK_MODES.map((mode) => (
+                    <Link
+                      key={mode}
+                      href={listFilterHref({
+                        q,
+                        status,
+                        workMode: mode,
+                        archived,
+                      })}
+                      className={buttonVariants({
+                        variant: workMode === mode ? "secondary" : "outline",
+                        size: "xs",
+                      })}
+                    >
+                      {workModeLabel(mode)}
+                    </Link>
+                  ))}
+                </div>
+
+                {archivedCount > 0 || archived ? (
+                  <Link
+                    href={listFilterHref({
+                      q,
+                      status,
+                      workMode,
+                      archived: !archived,
+                    })}
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
+                  >
+                    {archived
+                      ? `Show active (${activeCount})`
+                      : `Show archived (${archivedCount})`}
+                  </Link>
+                ) : null}
+              </div>
             </div>
           ) : null}
 
@@ -193,12 +311,12 @@ export default async function ApplicationsPage({
                 <p className="text-sm text-muted-foreground">
                   {archived
                     ? "Archive an application from the list or board to see it here."
-                    : "Nothing matches this search and status. Clear filters to see all applications."}
+                    : "Nothing matches these filters. Clear filters to see all applications."}
                 </p>
               </div>
               {hasFilters ? (
                 <Link
-                  href={applicationsHref("/applications", { archived })}
+                  href={listFilterHref({ archived })}
                   className={buttonVariants({ variant: "outline" })}
                 >
                   Clear filters
@@ -213,6 +331,10 @@ export default async function ApplicationsPage({
                   const radar = archived
                     ? null
                     : evaluateApplicationRadar(application, now);
+                  const upcomingInterview = isUpcomingInterview(
+                    application.interviewAt,
+                    now
+                  );
                   return (
                     <article
                       key={application.id}
@@ -244,6 +366,7 @@ export default async function ApplicationsPage({
                           )}
                         </span>
                       </div>
+
                       <div className="flex flex-wrap items-center gap-1">
                         <Badge
                           variant={statusVariant(application.status)}
@@ -251,6 +374,41 @@ export default async function ApplicationsPage({
                         >
                           {statusLabel(application.status)}
                         </Badge>
+                        {application.workMode ? (
+                          <Badge
+                            variant="outline"
+                            className={workModeBadgeClass(application.workMode)}
+                          >
+                            {workModeLabel(application.workMode)}
+                          </Badge>
+                        ) : null}
+                        {application.salaryRange ? (
+                          <Badge variant="outline">
+                            {application.salaryRange}
+                          </Badge>
+                        ) : null}
+                        {application.location ? (
+                          <Badge variant="secondary">
+                            <MapPin aria-hidden="true" className="mr-0.5 size-2.5" />
+                            {application.location}
+                          </Badge>
+                        ) : null}
+                        {upcomingInterview && application.interviewAt ? (
+                          <a
+                            href={`/api/applications/${application.id}/calendar`}
+                            download
+                            title="Download calendar invite (.ics)"
+                            className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-900 hover:bg-sky-500/20 dark:text-sky-200"
+                          >
+                            <CalendarPlus aria-hidden="true" className="size-3" />
+                            <span suppressHydrationWarning>
+                              {application.interviewRound
+                                ? `${application.interviewRound} · `
+                                : ""}
+                              {formatShortInterview(application.interviewAt)}
+                            </span>
+                          </a>
+                        ) : null}
                         {archived ? (
                           <Badge variant="outline">Archived</Badge>
                         ) : radar?.urgency === "overdue" ? (
@@ -268,6 +426,7 @@ export default async function ApplicationsPage({
                           </Link>
                         ) : null}
                       </div>
+
                       <div className="flex flex-wrap items-center gap-1 pt-0.5">
                         <VisitLink url={application.url} size="xs" />
                         <Link
@@ -308,115 +467,197 @@ export default async function ApplicationsPage({
                   <TableHeader>
                     <TableRow>
                       <TableHead>Company</TableHead>
-                      <TableHead>Role</TableHead>
+                      <TableHead>Role &amp; Details</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Date</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {applications.map((application) => (
-                      <TableRow key={application.id}>
-                        <TableCell className="max-w-[14rem] font-semibold">
-                          <Link
-                            href={`/applications/${application.id}`}
-                            className="flex items-center gap-2.5 hover:underline"
-                            title={application.company}
-                          >
-                            <CompanyAvatar
-                              company={application.company}
-                              url={application.url}
-                              size="sm"
-                            />
-                            <span className="block truncate">
-                              {application.company}
-                            </span>
-                          </Link>
-                        </TableCell>
-                        <TableCell className="max-w-[14rem] text-muted-foreground">
-                          <span
-                            className="block truncate"
-                            title={application.role}
-                          >
-                            {application.role}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap items-center gap-1">
-                            <Badge
-                              variant={statusVariant(application.status)}
-                              className={statusBadgeClass(application.status)}
-                            >
-                              {statusLabel(application.status)}
-                            </Badge>
-                            {archived ? (
-                              <Badge variant="outline">Archived</Badge>
-                            ) : (() => {
-                                const radar = evaluateApplicationRadar(
-                                  application,
-                                  now
-                                );
-                                if (radar.urgency === "overdue") {
-                                  return (
-                                    <Link href="/applications/radar">
-                                      <Badge
-                                        variant="outline"
-                                        className={
-                                          radar.isGhosted
-                                            ? "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
-                                            : "border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                                        }
-                                      >
-                                        {radar.isGhosted
-                                          ? "Ghosted?"
-                                          : "Follow up"}
-                                      </Badge>
-                                    </Link>
-                                  );
-                                }
-                                return null;
-                              })()}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          {formatApplicationDate(
-                            application.appliedAt,
-                            application.createdAt
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap items-center justify-end gap-1">
-                            <VisitLink url={application.url} />
+                    {applications.map((application) => {
+                      const upcomingInterview = isUpcomingInterview(
+                        application.interviewAt,
+                        now
+                      );
+                      return (
+                        <TableRow key={application.id}>
+                          <TableCell className="max-w-[14rem] font-semibold">
                             <Link
                               href={`/applications/${application.id}`}
-                              className={buttonVariants({
-                                variant: "outline",
-                                size: "sm",
-                              })}
+                              className="flex items-center gap-2.5 hover:underline"
+                              title={application.company}
                             >
-                              Edit
-                            </Link>
-                            {archived ? (
-                              <RestoreApplicationButton
-                                id={application.id}
+                              <CompanyAvatar
+                                company={application.company}
+                                url={application.url}
                                 size="sm"
                               />
-                            ) : (
-                              <ArchiveApplicationButton
+                              <span className="block truncate">
+                                {application.company}
+                              </span>
+                            </Link>
+                          </TableCell>
+                          <TableCell className="max-w-[18rem]">
+                            <span
+                              className="block truncate text-foreground"
+                              title={application.role}
+                            >
+                              {application.role}
+                            </span>
+                            {application.workMode ||
+                            application.location ||
+                            application.salaryRange ||
+                            (upcomingInterview && application.interviewAt) ? (
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                {application.workMode ? (
+                                  <Badge
+                                    variant="outline"
+                                    className={workModeBadgeClass(
+                                      application.workMode
+                                    )}
+                                  >
+                                    {workModeLabel(application.workMode)}
+                                  </Badge>
+                                ) : null}
+                                {application.salaryRange ? (
+                                  <Badge variant="outline">
+                                    {application.salaryRange}
+                                  </Badge>
+                                ) : null}
+                                {application.location ? (
+                                  <Badge
+                                    variant="secondary"
+                                    className="max-w-[11rem] truncate"
+                                    title={application.location}
+                                  >
+                                    <MapPin
+                                      aria-hidden="true"
+                                      className="mr-0.5 size-2.5 shrink-0"
+                                    />
+                                    <span className="truncate">
+                                      {application.location}
+                                    </span>
+                                  </Badge>
+                                ) : null}
+                                {upcomingInterview &&
+                                application.interviewAt ? (
+                                  <a
+                                    href={`/api/applications/${application.id}/calendar`}
+                                    download
+                                    title="Download interview calendar invite (.ics)"
+                                    className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-900 hover:bg-sky-500/20 dark:text-sky-200"
+                                  >
+                                    <CalendarPlus
+                                      aria-hidden="true"
+                                      className="size-3 shrink-0"
+                                    />
+                                    <span suppressHydrationWarning>
+                                      {application.interviewRound
+                                        ? `${application.interviewRound} · `
+                                        : ""}
+                                      {formatShortInterview(
+                                        application.interviewAt
+                                      )}
+                                    </span>
+                                  </a>
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge
+                                variant={statusVariant(application.status)}
+                                className={statusBadgeClass(application.status)}
+                              >
+                                {statusLabel(application.status)}
+                              </Badge>
+                              {archived ? (
+                                <Badge variant="outline">Archived</Badge>
+                              ) : (() => {
+                                  const radar = evaluateApplicationRadar(
+                                    application,
+                                    now
+                                  );
+                                  if (radar.urgency === "overdue") {
+                                    return (
+                                      <Link href="/applications/radar">
+                                        <Badge
+                                          variant="outline"
+                                          className={
+                                            radar.isGhosted
+                                              ? "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
+                                              : "border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                                          }
+                                        >
+                                          {radar.isGhosted
+                                            ? "Ghosted?"
+                                            : "Follow up"}
+                                        </Badge>
+                                      </Link>
+                                    );
+                                  }
+                                  return null;
+                                })()}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            {formatApplicationDate(
+                              application.appliedAt,
+                              application.createdAt
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap items-center justify-end gap-1">
+                              {application.interviewAt ? (
+                                <a
+                                  href={`/api/applications/${application.id}/calendar`}
+                                  download
+                                  title="Add interview to calendar (.ics)"
+                                  className={buttonVariants({
+                                    variant: "outline",
+                                    size: "sm",
+                                  })}
+                                >
+                                  <CalendarPlus
+                                    aria-hidden="true"
+                                    className="size-3.5"
+                                  />
+                                  .ics
+                                </a>
+                              ) : null}
+                              <VisitLink url={application.url} />
+                              <Link
+                                href={`/applications/${application.id}`}
+                                className={buttonVariants({
+                                  variant: "outline",
+                                  size: "sm",
+                                })}
+                              >
+                                Edit
+                              </Link>
+                              {archived ? (
+                                <RestoreApplicationButton
+                                  id={application.id}
+                                  size="sm"
+                                />
+                              ) : (
+                                <ArchiveApplicationButton
+                                  id={application.id}
+                                  company={application.company}
+                                  size="sm"
+                                />
+                              )}
+                              <DeleteApplicationButton
                                 id={application.id}
                                 company={application.company}
                                 size="sm"
                               />
-                            )}
-                            <DeleteApplicationButton
-                              id={application.id}
-                              company={application.company}
-                              size="sm"
-                            />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </div>
@@ -433,12 +674,14 @@ function describeResults({
   total,
   q,
   status,
+  workMode,
   archived,
 }: {
   shown: number;
   total: number;
   q: string;
   status?: ApplicationStatus;
+  workMode?: WorkMode;
   archived: boolean;
 }) {
   if (total === 0) {
@@ -447,6 +690,7 @@ function describeResults({
 
   const filters: string[] = [];
   if (status) filters.push(`status ${statusLabel(status)}`);
+  if (workMode) filters.push(`work mode ${workModeLabel(workMode)}`);
   if (q) filters.push(`“${q}”`);
   const noun = archived
     ? `archived application${total === 1 ? "" : "s"}`

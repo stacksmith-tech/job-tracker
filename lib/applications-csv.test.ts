@@ -293,4 +293,97 @@ describe("board actions round-trip through CSV upload", () => {
     expect(rows[0]?.appliedAt?.toISOString()).toBe("2026-03-15T00:00:00.000Z");
     expect(rows[0]?.followUpAt).toBeInstanceOf(Date);
   });
+
+  it("exports and round-trips location, workMode, salaryRange, interviewAt, and interviewRound", async () => {
+    const interviewAt = new Date("2026-06-18T17:00:00.000Z");
+    const row = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "CompCo",
+        role: "Senior Engineer",
+        status: "INTERVIEW",
+        location: "San Francisco, CA",
+        workMode: "HYBRID",
+        salaryRange: "$180k – $210k",
+        interviewAt,
+        interviewRound: "System Design",
+      },
+    });
+
+    const csv = await loadApplicationsCsv(USER_A);
+    const parsed = parseCsv(csv);
+    const header = parsed[0] ?? [];
+    expect(header).toContain("location");
+    expect(header).toContain("workMode");
+    expect(header).toContain("salaryRange");
+    expect(header).toContain("interviewAt");
+    expect(header).toContain("interviewRound");
+
+    // Re-import the exported CSV
+    const result = await importApplications({}, csvForm(csv));
+    expect(result.updated).toBe(1);
+    expect(result.errors ?? []).toHaveLength(0);
+
+    const updated = await prisma.application.findUnique({ where: { id: row.id } });
+    expect(updated?.location).toBe("San Francisco, CA");
+    expect(updated?.workMode).toBe("HYBRID");
+    expect(updated?.salaryRange).toBe("$180k – $210k");
+    expect(updated?.interviewAt?.toISOString()).toBe(interviewAt.toISOString());
+    expect(updated?.interviewRound).toBe("System Design");
+  });
+
+  it("backwards-compatible CSV without new columns preserves existing structured fields", async () => {
+    const interviewAt = new Date("2026-06-20T16:00:00.000Z");
+    const row = await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "LegacyCo",
+        role: "Staff Engineer",
+        status: "INTERVIEW",
+        location: "Remote (US)",
+        workMode: "REMOTE",
+        salaryRange: "$200k – $240k",
+        interviewAt,
+        interviewRound: "Final Loop",
+      },
+    });
+
+    const legacyCsv = [
+      "id,company,role,status",
+      `${row.id},LegacyCo,Staff Engineer,OFFER`,
+    ].join("\n");
+    const result = await importApplications({}, csvForm(legacyCsv));
+    expect(result.updated).toBe(1);
+    expect(result.errors ?? []).toHaveLength(0);
+
+    const updated = await prisma.application.findUnique({ where: { id: row.id } });
+    expect(updated?.status).toBe("OFFER");
+    expect(updated?.location).toBe("Remote (US)");
+    expect(updated?.workMode).toBe("REMOTE");
+    expect(updated?.salaryRange).toBe("$200k – $240k");
+    expect(updated?.interviewAt?.toISOString()).toBe(interviewAt.toISOString());
+    expect(updated?.interviewRound).toBe("Final Loop");
+  });
+
+  it("rejects invalid workMode and invalid interviewAt in CSV rows", async () => {
+    const csv = [
+      "company,role,status,workMode,interviewAt,location,salaryRange,interviewRound",
+      "GoodCo,Engineer,INTERVIEW,on-site,2026-07-01T14:00:00.000Z,NYC,$160k,Onsite",
+      "BadModeCo,Engineer,APPLIED,TELEPORT,,NYC,,",
+      "BadDateCo,Engineer,INTERVIEW,REMOTE,not-a-date,,,",
+    ].join("\n");
+    const result = await importApplications({}, csvForm(csv));
+
+    expect(result.created).toBe(1);
+    expect(result.skipped).toBe(2);
+    expect(result.errors).toHaveLength(2);
+
+    const rows = await prisma.application.findMany({ where: { userId: USER_A } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.company).toBe("GoodCo");
+    expect(rows[0]?.workMode).toBe("ONSITE");
+    expect(rows[0]?.location).toBe("NYC");
+    expect(rows[0]?.salaryRange).toBe("$160k");
+    expect(rows[0]?.interviewRound).toBe("Onsite");
+  });
 });

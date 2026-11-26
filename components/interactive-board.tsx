@@ -3,11 +3,16 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { ApplicationStatus } from "@prisma/client";
+import type { ApplicationStatus, WorkMode } from "@prisma/client";
 import {
+  Banknote,
   Bookmark,
+  Calendar,
+  CalendarPlus,
   ExternalLink,
+  Globe2,
   GripVertical,
+  MapPin,
   MessageSquarePlus,
   MessagesSquare,
   Pencil,
@@ -57,11 +62,40 @@ export type BoardCardData = {
   role: string;
   url: string | null;
   status: ApplicationStatus;
+  location: string | null;
+  workMode: WorkMode | null;
+  salaryRange: string | null;
+  interviewAt: string | null;
+  interviewRound: string | null;
+  interviewLabel: string | null;
+  isUpcomingInterview: boolean;
   dateLabel: string;
   archived: boolean;
   radar: RadarCardItem | null;
   notes: BoardNoteItem[];
 };
+
+function workModeLabel(mode: WorkMode): string {
+  switch (mode) {
+    case "REMOTE":
+      return "Remote";
+    case "HYBRID":
+      return "Hybrid";
+    case "ONSITE":
+      return "On-site";
+  }
+}
+
+function workModeBadgeClass(mode: WorkMode): string {
+  switch (mode) {
+    case "REMOTE":
+      return "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
+    case "HYBRID":
+      return "border-sky-500/35 bg-sky-500/10 text-sky-800 dark:text-sky-300";
+    case "ONSITE":
+      return "border-violet-500/35 bg-violet-500/10 text-violet-800 dark:text-violet-300";
+  }
+}
 
 const STAGE_THEME: Record<
   ApplicationStatus,
@@ -461,6 +495,43 @@ export function InteractiveBoard({
                     ) : null}
                   </div>
 
+                  {card.workMode ||
+                  card.salaryRange ||
+                  (card.isUpcomingInterview && card.interviewLabel) ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-1">
+                      {card.workMode ? (
+                        <Badge
+                          variant="outline"
+                          className={cn(
+                            "text-[10px]",
+                            workModeBadgeClass(card.workMode)
+                          )}
+                        >
+                          {workModeLabel(card.workMode)}
+                        </Badge>
+                      ) : null}
+                      {card.salaryRange ? (
+                        <Badge variant="outline" className="text-[10px]">
+                          {card.salaryRange}
+                        </Badge>
+                      ) : null}
+                      {card.isUpcomingInterview && card.interviewLabel ? (
+                        <Badge
+                          variant="outline"
+                          className="border-sky-500/35 bg-sky-500/15 text-[10px] text-sky-900 dark:text-sky-200"
+                        >
+                          <Calendar aria-hidden="true" className="mr-1 size-2.5" />
+                          <span suppressHydrationWarning>
+                            {card.interviewRound
+                              ? `${card.interviewRound} · `
+                              : ""}
+                            {card.interviewLabel}
+                          </span>
+                        </Badge>
+                      ) : null}
+                    </div>
+                  ) : null}
+
                   {card.radar &&
                   (card.radar.urgency === "overdue" ||
                     card.radar.urgency === "due_soon") ? (
@@ -701,6 +772,92 @@ export function InteractiveBoard({
                   Full edit page
                 </Link>
               </div>
+
+              {/* Compensation, Location & Work Mode */}
+              {selectedCard.workMode ||
+              selectedCard.location ||
+              selectedCard.salaryRange ? (
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Role details
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {selectedCard.workMode ? (
+                      <Badge
+                        variant="outline"
+                        className={workModeBadgeClass(selectedCard.workMode)}
+                      >
+                        <Globe2 aria-hidden="true" className="mr-1 size-3" />
+                        {workModeLabel(selectedCard.workMode)}
+                      </Badge>
+                    ) : null}
+                    {selectedCard.location ? (
+                      <Badge variant="secondary">
+                        <MapPin aria-hidden="true" className="mr-1 size-3" />
+                        {selectedCard.location}
+                      </Badge>
+                    ) : null}
+                    {selectedCard.salaryRange ? (
+                      <Badge variant="outline">
+                        <Banknote aria-hidden="true" className="mr-1 size-3" />
+                        {selectedCard.salaryRange}
+                      </Badge>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Interview Schedule */}
+              {selectedCard.interviewAt ? (
+                <div className="flex flex-col gap-2.5 rounded-xl border border-sky-500/35 bg-sky-500/10 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold tracking-wide text-sky-900 uppercase dark:text-sky-200">
+                      Interview Schedule
+                    </span>
+                    {selectedCard.interviewRound ? (
+                      <Badge
+                        variant="outline"
+                        className="border-sky-500/40 bg-background/70 text-sky-900 dark:text-sky-200"
+                      >
+                        {selectedCard.interviewRound}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <p className="text-sm font-medium text-foreground">
+                    <time
+                      dateTime={selectedCard.interviewAt}
+                      suppressHydrationWarning
+                    >
+                      {new Date(selectedCard.interviewAt).toLocaleString(
+                        "en-US",
+                        {
+                          weekday: "short",
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        }
+                      )}
+                    </time>
+                  </p>
+                  {selectedCard.location ? (
+                    <p className="text-xs text-muted-foreground">
+                      Location: {selectedCard.location}
+                    </p>
+                  ) : null}
+                  <div>
+                    <a
+                      href={`/api/applications/${selectedCard.id}/calendar`}
+                      download
+                      className={buttonVariants({ size: "sm" })}
+                    >
+                      <CalendarPlus aria-hidden="true" className="size-3.5" />
+                      Add to Calendar (.ics)
+                    </a>
+                  </div>
+                </div>
+              ) : null}
 
               {/* Stage mover */}
               {!archived ? (

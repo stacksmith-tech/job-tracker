@@ -1,8 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { WorkMode } from "@prisma/client";
+import {
+  Banknote,
+  CalendarPlus,
+  Download,
+  FileText,
+  Globe2,
+  MapPin,
+} from "lucide-react";
 import { updateApplication } from "@/app/actions/applications";
 import { ApplicationForm } from "@/components/application-form";
 import { ApplicationNotes } from "@/components/application-notes";
+import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -21,7 +31,7 @@ import { requireUserId } from "@/lib/current-user";
 import { statusLabel, toDateInputValue } from "@/lib/application-status";
 import { postingUrl } from "@/lib/job-url";
 import { runDb } from "@/lib/db";
-import { getDefaultResume } from "@/lib/resumes";
+import { listUserResumes } from "@/lib/resumes";
 import {
   buildFollowUpDraft,
   evaluateApplicationRadar,
@@ -34,6 +44,28 @@ import {
 
 export const dynamic = "force-dynamic";
 
+function workModeLabel(mode: WorkMode): string {
+  switch (mode) {
+    case "REMOTE":
+      return "Remote";
+    case "HYBRID":
+      return "Hybrid";
+    case "ONSITE":
+      return "On-site";
+  }
+}
+
+function workModeBadgeClass(mode: WorkMode): string {
+  switch (mode) {
+    case "REMOTE":
+      return "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
+    case "HYBRID":
+      return "border-sky-500/35 bg-sky-500/10 text-sky-800 dark:text-sky-300";
+    case "ONSITE":
+      return "border-violet-500/35 bg-violet-500/10 text-violet-800 dark:text-violet-300";
+  }
+}
+
 export default async function ApplicationDetailPage({
   params,
 }: {
@@ -45,19 +77,29 @@ export default async function ApplicationDetailPage({
   const loaded = await runDb(async (db) => {
     const application = await db.application.findFirst({
       where: { id, userId },
+      include: {
+        resume: {
+          select: { id: true, label: true, fileName: true },
+        },
+      },
     });
     if (!application) {
       return {
         application: null,
-        currentResume: null,
+        resumes: [],
         notes: [],
         profile: null,
       };
     }
     await migrateLegacyNotes(userId, application.id);
-    const [currentResume, notes, profile] = await Promise.all([
-      getDefaultResume(userId).then((resume) =>
-        resume ? { id: resume.id, fileName: resume.fileName } : null
+    const [resumes, notes, profile] = await Promise.all([
+      listUserResumes(userId).then((items) =>
+        items.map((resume) => ({
+          id: resume.id,
+          label: resume.label,
+          fileName: resume.fileName,
+          isDefault: resume.isDefault,
+        }))
       ),
       listApplicationNotes(userId, application.id),
       db.profile.findUnique({
@@ -71,12 +113,12 @@ export default async function ApplicationDetailPage({
         },
       }),
     ]);
-    return { application, currentResume, notes: notes ?? [], profile };
+    return { application, resumes, notes: notes ?? [], profile };
   });
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const { application, currentResume, notes, profile } = loaded.data;
+  const { application, resumes, notes, profile } = loaded.data;
 
   if (!application) {
     notFound();
@@ -101,12 +143,14 @@ export default async function ApplicationDetailPage({
         followUpDateValue: toDateInputValue(
           application.followUpAt ?? radarEval.nextFollowUpAt
         ),
-        nextFollowUpLabel: (
-          application.followUpAt ?? radarEval.nextFollowUpAt
-        )?.toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-        }) ?? null,
+        nextFollowUpLabel:
+          (application.followUpAt ?? radarEval.nextFollowUpAt)?.toLocaleDateString(
+            "en-US",
+            {
+              month: "short",
+              day: "numeric",
+            }
+          ) ?? null,
         lastFollowedUpLabel:
           application.lastFollowedUpAt?.toLocaleDateString("en-US", {
             month: "short",
@@ -115,6 +159,13 @@ export default async function ApplicationDetailPage({
         draft: buildFollowUpDraft(application, profile),
       }
     : null;
+
+  const hasStructuredMeta = Boolean(
+    application.workMode ||
+      application.location ||
+      application.salaryRange ||
+      application.resume
+  );
 
   return (
     <PageShell width="narrow">
@@ -132,6 +183,46 @@ export default async function ApplicationDetailPage({
           {application.role} · {statusLabel(application.status)}
           {application.archivedAt ? " · Archived" : ""}
         </p>
+
+        {hasStructuredMeta ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {application.workMode ? (
+              <Badge
+                variant="outline"
+                className={workModeBadgeClass(application.workMode)}
+              >
+                <Globe2 aria-hidden="true" className="mr-1 size-3" />
+                {workModeLabel(application.workMode)}
+              </Badge>
+            ) : null}
+            {application.location ? (
+              <Badge variant="secondary">
+                <MapPin aria-hidden="true" className="mr-1 size-3" />
+                {application.location}
+              </Badge>
+            ) : null}
+            {application.salaryRange ? (
+              <Badge variant="outline">
+                <Banknote aria-hidden="true" className="mr-1 size-3" />
+                {application.salaryRange}
+              </Badge>
+            ) : null}
+            {application.resume ? (
+              <a
+                href={`/api/resumes/${application.resume.id}`}
+                className="inline-flex items-center gap-1.5 rounded-full border bg-muted/50 px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                title={`Download ${application.resume.fileName}`}
+              >
+                <FileText aria-hidden="true" className="size-3 text-muted-foreground" />
+                <span>
+                  {application.resume.label} ({application.resume.fileName})
+                </span>
+                <Download aria-hidden="true" className="size-3 text-muted-foreground" />
+              </a>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="mt-3">
           {postingUrl(application.url) ? (
             <VisitLink url={application.url} />
@@ -140,6 +231,57 @@ export default async function ApplicationDetailPage({
           )}
         </div>
       </div>
+
+      {application.interviewAt ? (
+        <section
+          aria-label="Interview schedule"
+          className="flex flex-col gap-3 rounded-xl border border-sky-500/35 bg-sky-500/10 p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold tracking-wide text-sky-900 uppercase dark:text-sky-200">
+                Interview Schedule
+              </span>
+              {application.interviewRound ? (
+                <Badge
+                  variant="outline"
+                  className="border-sky-500/40 bg-background/70 text-sky-900 dark:text-sky-200"
+                >
+                  {application.interviewRound}
+                </Badge>
+              ) : null}
+            </div>
+            <p className="text-sm font-semibold text-foreground">
+              <time
+                dateTime={application.interviewAt.toISOString()}
+                suppressHydrationWarning
+              >
+                {application.interviewAt.toLocaleString("en-US", {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+              </time>
+            </p>
+            {application.location ? (
+              <p className="text-xs text-muted-foreground">
+                Location: {application.location}
+              </p>
+            ) : null}
+          </div>
+          <a
+            href={`/api/applications/${application.id}/calendar`}
+            download
+            className={buttonVariants({ size: "sm" })}
+          >
+            <CalendarPlus aria-hidden="true" className="size-4" />
+            Add to Calendar (.ics)
+          </a>
+        </section>
+      ) : null}
 
       {radarItem ? (
         <Card>
@@ -187,7 +329,7 @@ export default async function ApplicationDetailPage({
             key={application.id}
             action={updateAction}
             values={application}
-            currentResume={currentResume}
+            resumes={resumes}
             submitLabel="Save changes"
             footer={
               <Link

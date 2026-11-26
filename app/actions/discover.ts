@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { WorkMode } from "@prisma/client";
 import { createApplicationRecord } from "@/lib/applications-store";
 import { requireUserId } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
@@ -10,12 +11,25 @@ import {
 } from "@/lib/job-matcher";
 import { postingUrl } from "@/lib/job-url";
 
+const WORK_MODES: readonly WorkMode[] = ["REMOTE", "HYBRID", "ONSITE"];
+
+function parseWorkMode(value: unknown): WorkMode | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toUpperCase();
+  return (WORK_MODES as readonly string[]).includes(normalized)
+    ? (normalized as WorkMode)
+    : null;
+}
+
 export type SaveDiscoveredJobInput = {
   company: string;
   role: string;
   url: string;
   status: "WISHLIST" | "APPLIED";
   note?: string;
+  location?: string | null;
+  workMode?: WorkMode | null;
+  salaryRange?: string | null;
 };
 
 export type SaveDiscoveredJobResult =
@@ -37,6 +51,15 @@ export async function saveDiscoveredJob(
   const note =
     typeof input?.note === "string" && input.note.trim()
       ? input.note.trim().slice(0, 2000)
+      : null;
+  const location =
+    typeof input?.location === "string" && input.location.trim()
+      ? input.location.trim().slice(0, 120)
+      : null;
+  const workMode = parseWorkMode(input?.workMode);
+  const salaryRange =
+    typeof input?.salaryRange === "string" && input.salaryRange.trim()
+      ? input.salaryRange.trim().slice(0, 80)
       : null;
 
   if (!company || !role) {
@@ -74,6 +97,9 @@ export async function saveDiscoveredJob(
       notes: note,
       status,
       appliedAt: status === "APPLIED" ? new Date() : null,
+      location,
+      workMode,
+      salaryRange,
     });
 
     revalidatePath("/applications");

@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/card";
 import { PageShell } from "@/components/page-shell";
 import { runDb } from "@/lib/db";
-import { getDefaultResume } from "@/lib/resumes";
+import { listUserResumes } from "@/lib/resumes";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 
 export const dynamic = "force-dynamic";
@@ -20,13 +20,18 @@ export const dynamic = "force-dynamic";
 export default async function NewApplicationPage() {
   const userId = await requireUserId();
   const loaded = await runDb(async () => {
-    const resume = await getDefaultResume(userId);
-    return resume ? { id: resume.id, fileName: resume.fileName } : null;
+    const resumes = await listUserResumes(userId);
+    return resumes.map((resume) => ({
+      id: resume.id,
+      label: resume.label,
+      fileName: resume.fileName,
+      isDefault: resume.isDefault,
+    }));
   });
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const currentResume = loaded.data;
+  const resumes = loaded.data;
 
   return (
     <PageShell width="narrow">
@@ -56,7 +61,7 @@ export default async function NewApplicationPage() {
         <CardContent>
           <ApplicationForm
             action={createApplication}
-            currentResume={currentResume}
+            resumes={resumes}
             enableUrlImport
             submitLabel="Save application"
             footer={

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { APPLICATIONS_CSV_EXPORT_COLUMNS } from "@/lib/applications-csv";
 import { getCurrentUserId } from "@/lib/current-user";
-import { APPLICATION_CSV_COLUMNS, toCsv } from "@/lib/csv";
+import { toCsv } from "@/lib/csv";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const csv = "\uFEFF" + toCsv([[...APPLICATION_CSV_COLUMNS]]);
+  const csv = "\uFEFF" + toCsv([[...APPLICATIONS_CSV_EXPORT_COLUMNS]]);
   return new NextResponse(csv, {
     status: 200,
     headers: {

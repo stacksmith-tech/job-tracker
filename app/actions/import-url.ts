@@ -1,5 +1,6 @@
 "use server";
 
+import type { WorkMode } from "@prisma/client";
 import { requireUserId } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { scoreJobAgainstProfile } from "@/lib/job-matcher";
@@ -15,6 +16,8 @@ export type ImportJobUrlResult =
       role: string;
       url: string;
       location: string | null;
+      workMode: WorkMode | null;
+      salaryRange: string | null;
       source: string;
       matchScore: number | null;
       matchedSkills: string[];
@@ -67,8 +70,9 @@ export async function importJobFromUrl(
         role: imported.role,
         url: imported.url,
         location: imported.location ?? "",
-        remote: /remote/i.test(imported.location ?? ""),
-        salary: null,
+        remote:
+          imported.workMode === "REMOTE" || /remote/i.test(imported.location ?? ""),
+        salary: imported.salaryRange,
         tags: [],
         snippet: "",
         searchText: imported.descriptionText,
@@ -86,6 +90,8 @@ export async function importJobFromUrl(
     role: imported.role,
     url: imported.url,
     location: imported.location,
+    workMode: imported.workMode,
+    salaryRange: imported.salaryRange,
     source: imported.source,
     matchScore,
     matchedSkills,

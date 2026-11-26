@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { WorkMode } from "@prisma/client";
 import { parseApplicationStatus } from "@/lib/application-status";
+import type { ApplicationCsvExportColumn } from "@/lib/applications-csv";
 import { requireUserId } from "@/lib/current-user";
-import { parseCsv, type ApplicationCsvColumn } from "@/lib/csv";
+import { parseCsv } from "@/lib/csv";
 import { importValidatedRows } from "@/lib/applications-store";
 import { postingUrl } from "@/lib/job-url";
 
@@ -36,6 +38,22 @@ function parseOptionalDate(
   return { ok: true, date: parsed };
 }
 
+function parseOptionalWorkMode(
+  value: string
+): { ok: true; workMode: WorkMode | null } | { ok: false; error: string } {
+  const compact = value.trim().toUpperCase().replace(/[^A-Z]/g, "");
+  if (!compact || compact === "UNSPECIFIED") {
+    return { ok: true, workMode: null };
+  }
+  if (compact === "REMOTE" || compact === "HYBRID" || compact === "ONSITE") {
+    return { ok: true, workMode: compact };
+  }
+  return {
+    ok: false,
+    error: `Invalid workMode "${value.trim()}". Use REMOTE, HYBRID, or ONSITE.`,
+  };
+}
+
 function headerIndex(header: string[]) {
   const map = new Map<string, number>();
   header.forEach((name, index) => {
@@ -47,7 +65,7 @@ function headerIndex(header: string[]) {
 function cell(
   row: string[],
   index: Map<string, number>,
-  column: ApplicationCsvColumn | "userid"
+  column: ApplicationCsvExportColumn | "userid"
 ) {
   const i = index.get(column.toLowerCase());
   if (i == null || i >= row.length) return "";
@@ -150,6 +168,45 @@ export async function importApplications(
       continue;
     }
 
+    const hasLocation = index.has("location");
+    const hasWorkMode = index.has("workmode");
+    const hasSalaryRange = index.has("salaryrange");
+    const hasInterviewAt = index.has("interviewat");
+    const hasInterviewRound = index.has("interviewround");
+
+    const location = hasLocation
+      ? cell(row, index, "location").trim().slice(0, 120) || null
+      : undefined;
+    const salaryRange = hasSalaryRange
+      ? cell(row, index, "salaryRange").trim().slice(0, 80) || null
+      : undefined;
+    const interviewRound = hasInterviewRound
+      ? cell(row, index, "interviewRound").trim().slice(0, 60) || null
+      : undefined;
+
+    let workMode: WorkMode | null | undefined = undefined;
+    if (hasWorkMode) {
+      const parsedWorkMode = parseOptionalWorkMode(cell(row, index, "workMode"));
+      if (!parsedWorkMode.ok) {
+        errors.push({ row: rowNumber, reason: parsedWorkMode.error });
+        continue;
+      }
+      workMode = parsedWorkMode.workMode;
+    }
+
+    let interviewAt: Date | null | undefined = undefined;
+    if (hasInterviewAt) {
+      const parsedInterview = parseOptionalDate(
+        cell(row, index, "interviewAt"),
+        "interviewAt"
+      );
+      if (!parsedInterview.ok) {
+        errors.push({ row: rowNumber, reason: parsedInterview.error });
+        continue;
+      }
+      interviewAt = parsedInterview.date;
+    }
+
     valid.push({
       row: rowNumber,
       id,
@@ -160,6 +217,11 @@ export async function importApplications(
         notes,
         status: statusValue,
         appliedAt: applied.date,
+        ...(hasLocation ? { location } : {}),
+        ...(hasWorkMode ? { workMode } : {}),
+        ...(hasSalaryRange ? { salaryRange } : {}),
+        ...(hasInterviewAt ? { interviewAt } : {}),
+        ...(hasInterviewRound ? { interviewRound } : {}),
       },
     });
   }

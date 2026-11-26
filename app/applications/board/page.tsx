@@ -97,6 +97,18 @@ export default async function ApplicationsBoardPage({
 
     const nextFollowUp =
       application.followUpAt ?? radarEval?.nextFollowUpAt ?? null;
+    const isUpcomingInterview = Boolean(
+      application.interviewAt &&
+        application.interviewAt.getTime() >= now.getTime() - 2 * 60 * 60 * 1000
+    );
+    const interviewLabel = application.interviewAt
+      ? application.interviewAt.toLocaleString("en-US", {
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : null;
 
     return {
       id: application.id,
@@ -104,6 +116,13 @@ export default async function ApplicationsBoardPage({
       role: application.role,
       url: application.url,
       status: application.status,
+      location: application.location,
+      workMode: application.workMode,
+      salaryRange: application.salaryRange,
+      interviewAt: application.interviewAt?.toISOString() ?? null,
+      interviewRound: application.interviewRound,
+      interviewLabel,
+      isUpcomingInterview,
       dateLabel: formatApplicationDate(
         application.appliedAt,
         application.createdAt

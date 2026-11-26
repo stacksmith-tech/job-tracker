@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { ApplicationStatus } from "@prisma/client";
+import type { ApplicationStatus, WorkMode } from "@prisma/client";
 import { requireUserId } from "@/lib/current-user";
-import { getDefaultResume } from "@/lib/resumes";
+import { getDefaultResume, getResumeForUser } from "@/lib/resumes";
 import { isApplicationStatus } from "@/lib/application-status";
 import { postingUrl } from "@/lib/job-url";
 import {
@@ -20,6 +20,8 @@ export type ApplicationFieldErrors = {
   role?: string;
   appliedAt?: string;
   status?: string;
+  workMode?: string;
+  interviewAt?: string;
 };
 
 export type ApplicationFormState = {
@@ -34,6 +36,11 @@ type ApplicationFields = {
   notes: string | null;
   status: ApplicationStatus;
   appliedAt: Date | null;
+  location: string | null;
+  workMode: WorkMode | null;
+  salaryRange: string | null;
+  interviewAt: Date | null;
+  interviewRound: string | null;
 };
 
 type ParsedApplication =
@@ -41,6 +48,13 @@ type ParsedApplication =
   | { ok: true; data: ApplicationFields };
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const LOCAL_DATETIME_RE =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/;
+const WORK_MODES: readonly WorkMode[] = ["REMOTE", "HYBRID", "ONSITE"];
+
+function isWorkMode(value: string): value is WorkMode {
+  return (WORK_MODES as readonly string[]).includes(value);
+}
 
 function requiredText(formData: FormData, key: string, maxLength?: number) {
   const value = formData.get(key);
@@ -80,6 +94,64 @@ function optionalDate(
   return { ok: true, date: parsed };
 }
 
+function optionalDateTime(
+  formData: FormData,
+  key: string,
+  tzOffsetKey?: string
+): { ok: true; date: Date | null } | { ok: false; error: string } {
+  const value = optionalText(formData, key);
+  if (!value) return { ok: true, date: null };
+
+  const localMatch = LOCAL_DATETIME_RE.exec(value);
+  if (localMatch) {
+    const year = Number(localMatch[1]);
+    const month = Number(localMatch[2]);
+    const day = Number(localMatch[3]);
+    const hour = Number(localMatch[4]);
+    const minute = Number(localMatch[5]);
+    const second = Number(localMatch[6] ?? "0");
+
+    if (hour > 23 || minute > 59 || second > 59) {
+      return { ok: false, error: "Enter a valid interview date and time." };
+    }
+
+    const calendarCheck = new Date(Date.UTC(year, month - 1, day));
+    if (
+      calendarCheck.getUTCFullYear() !== year ||
+      calendarCheck.getUTCMonth() !== month - 1 ||
+      calendarCheck.getUTCDate() !== day
+    ) {
+      return { ok: false, error: "Enter a valid interview date and time." };
+    }
+
+    const rawOffset = tzOffsetKey ? optionalText(formData, tzOffsetKey) : null;
+    if (rawOffset && /^-?\d{1,4}$/.test(rawOffset)) {
+      const offsetMinutes = Number(rawOffset);
+      if (offsetMinutes >= -840 && offsetMinutes <= 840) {
+        const utcMs =
+          Date.UTC(year, month - 1, day, hour, minute, second) +
+          offsetMinutes * 60_000;
+        const parsed = new Date(utcMs);
+        if (!Number.isNaN(parsed.getTime())) {
+          return { ok: true, date: parsed };
+        }
+      }
+    }
+
+    const parsed = new Date(year, month - 1, day, hour, minute, second);
+    if (Number.isNaN(parsed.getTime())) {
+      return { ok: false, error: "Enter a valid interview date and time." };
+    }
+    return { ok: true, date: parsed };
+  }
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return { ok: false, error: "Enter a valid interview date and time." };
+  }
+  return { ok: true, date: parsed };
+}
+
 function parseApplicationFields(formData: FormData): ParsedApplication {
   const company = requiredText(formData, "company", 200);
   const role = requiredText(formData, "role", 200);
@@ -100,6 +172,25 @@ function parseApplicationFields(formData: FormData): ParsedApplication {
   const applied = optionalDate(formData, "appliedAt");
   if (!applied.ok) {
     fieldErrors.appliedAt = applied.error;
+  }
+
+  const rawWorkMode = requiredText(formData, "workMode").toUpperCase();
+  let workMode: WorkMode | null = null;
+  if (rawWorkMode && rawWorkMode !== "UNSPECIFIED") {
+    if (!isWorkMode(rawWorkMode)) {
+      fieldErrors.workMode = "Work mode is invalid.";
+    } else {
+      workMode = rawWorkMode;
+    }
+  }
+
+  const interview = optionalDateTime(
+    formData,
+    "interviewAt",
+    "interviewTzOffset"
+  );
+  if (!interview.ok) {
+    fieldErrors.interviewAt = interview.error;
   }
 
   if (Object.keys(fieldErrors).length > 0) {
@@ -128,11 +219,22 @@ function parseApplicationFields(formData: FormData): ParsedApplication {
       notes: optionalText(formData, "notes", 4000),
       status: statusValue as ApplicationStatus,
       appliedAt: applied.ok ? applied.date : null,
+      location: optionalText(formData, "location", 120),
+      workMode,
+      salaryRange: optionalText(formData, "salaryRange", 80),
+      interviewAt: interview.ok ? interview.date : null,
+      interviewRound: optionalText(formData, "interviewRound", 60),
     },
   };
 }
 
 async function attachedResumeId(userId: string, formData: FormData) {
+  if (formData.has("resumeId")) {
+    const rawId = requiredText(formData, "resumeId", 64);
+    if (!rawId || rawId === "NONE") return null;
+    const resume = await getResumeForUser(userId, rawId);
+    return resume?.id === rawId ? resume.id : null;
+  }
   if (formData.get("attachResume") !== "on") return null;
   const resume = await getDefaultResume(userId);
   return resume?.id ?? null;

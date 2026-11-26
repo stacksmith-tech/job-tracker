@@ -1,6 +1,18 @@
 import { APPLICATION_CSV_COLUMNS, toCsv } from "@/lib/csv";
 import { prisma } from "@/lib/db";
 
+export const APPLICATIONS_CSV_EXPORT_COLUMNS = [
+  ...APPLICATION_CSV_COLUMNS,
+  "location",
+  "workMode",
+  "salaryRange",
+  "interviewAt",
+  "interviewRound",
+] as const;
+
+export type ApplicationCsvExportColumn =
+  (typeof APPLICATIONS_CSV_EXPORT_COLUMNS)[number];
+
 export async function loadApplicationsCsv(userId: string) {
   const applications = await prisma.application.findMany({
     where: { userId, archivedAt: null },
@@ -15,6 +27,11 @@ export async function loadApplicationsCsv(userId: string) {
       appliedAt: true,
       createdAt: true,
       updatedAt: true,
+      location: true,
+      workMode: true,
+      salaryRange: true,
+      interviewAt: true,
+      interviewRound: true,
       timelineNotes: {
         orderBy: { createdAt: "asc" },
         select: { body: true },
@@ -22,7 +39,7 @@ export async function loadApplicationsCsv(userId: string) {
     },
   });
 
-  const header = [...APPLICATION_CSV_COLUMNS];
+  const header = [...APPLICATIONS_CSV_EXPORT_COLUMNS];
   const body = applications.map((application) => [
     application.id,
     application.company,
@@ -35,6 +52,11 @@ export async function loadApplicationsCsv(userId: string) {
     application.appliedAt,
     application.createdAt,
     application.updatedAt,
+    application.location,
+    application.workMode,
+    application.salaryRange,
+    application.interviewAt,
+    application.interviewRound,
   ]);
 
   return "\uFEFF" + toCsv([header, ...body]);
