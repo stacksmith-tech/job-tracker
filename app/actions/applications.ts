@@ -6,6 +6,7 @@ import type { ApplicationStatus } from "@prisma/client";
 import { requireUserId } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
 import { isApplicationStatus } from "@/lib/application-status";
+import { postingUrl } from "@/lib/job-url";
 import {
   createApplicationRecord,
   deleteApplicationRecord,
@@ -36,17 +37,20 @@ type ApplicationFields = {
 };
 
 type ParsedApplication =
-  | { ok: false; error: string; fieldErrors: ApplicationFieldErrors }
+  | { ok: false; error: string; fieldErrors?: ApplicationFieldErrors }
   | { ok: true; data: ApplicationFields };
 
-function requiredText(formData: FormData, key: string) {
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function requiredText(formData: FormData, key: string, maxLength?: number) {
   const value = formData.get(key);
   if (typeof value !== "string") return "";
-  return value.trim();
+  const trimmed = value.trim();
+  return maxLength ? trimmed.slice(0, maxLength) : trimmed;
 }
 
-function optionalText(formData: FormData, key: string) {
-  const value = requiredText(formData, key);
+function optionalText(formData: FormData, key: string, maxLength?: number) {
+  const value = requiredText(formData, key, maxLength);
   return value.length > 0 ? value : null;
 }
 
@@ -57,16 +61,28 @@ function optionalDate(
   const value = optionalText(formData, key);
   if (!value) return { ok: true, date: null };
 
-  const parsed = new Date(`${value}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) {
+  const match = ISO_DATE_RE.exec(value);
+  if (!match) {
+    return { ok: false, error: "Enter a valid date." };
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(year, month - 1, day);
+  if (
+    Number.isNaN(parsed.getTime()) ||
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
     return { ok: false, error: "Enter a valid date." };
   }
   return { ok: true, date: parsed };
 }
 
 function parseApplicationFields(formData: FormData): ParsedApplication {
-  const company = requiredText(formData, "company");
-  const role = requiredText(formData, "role");
+  const company = requiredText(formData, "company", 200);
+  const role = requiredText(formData, "role", 200);
   const fieldErrors: ApplicationFieldErrors = {};
 
   if (!company) {
@@ -94,13 +110,22 @@ function parseApplicationFields(formData: FormData): ParsedApplication {
     };
   }
 
+  const rawUrl = optionalText(formData, "url", 2000);
+  const safeUrl = rawUrl ? postingUrl(rawUrl) : null;
+  if (rawUrl && !safeUrl) {
+    return {
+      ok: false,
+      error: "Enter a valid http:// or https:// job URL.",
+    };
+  }
+
   return {
     ok: true,
     data: {
       company,
       role,
-      url: optionalText(formData, "url"),
-      notes: optionalText(formData, "notes"),
+      url: safeUrl,
+      notes: optionalText(formData, "notes", 4000),
       status: statusValue as ApplicationStatus,
       appliedAt: applied.ok ? applied.date : null,
     },

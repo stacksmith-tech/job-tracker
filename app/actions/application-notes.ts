@@ -52,7 +52,11 @@ export async function deleteApplicationNote(
   noteId: string
 ) {
   const userId = await requireUserId();
-  const result = await deleteApplicationNoteRecord(userId, noteId);
+  const result = await deleteApplicationNoteRecord(
+    userId,
+    noteId,
+    applicationId
+  );
   if (result.count === 0) {
     throw new Error("Note not found.");
   }

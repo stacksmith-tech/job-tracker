@@ -13,12 +13,25 @@ export type CreateTokenResult =
     }
   | { ok: false; error: string };
 
+const MAX_TOKENS_PER_USER = 25;
+
 export async function createExtensionToken(
   name: string
 ): Promise<CreateTokenResult> {
   const userId = await requireUserId();
   try {
-    const created = await createApiTokenRecord(userId, name);
+    const existingCount = await prisma.apiToken.count({ where: { userId } });
+    if (existingCount >= MAX_TOKENS_PER_USER) {
+      return {
+        ok: false,
+        error: `You can have at most ${MAX_TOKENS_PER_USER} active tokens. Revoke an unused token first.`,
+      };
+    }
+
+    const created = await createApiTokenRecord(
+      userId,
+      typeof name === "string" ? name : ""
+    );
     revalidatePath("/settings/profile");
     return {
       ok: true,

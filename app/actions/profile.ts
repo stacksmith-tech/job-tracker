@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireUserId } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
+import { postingUrl } from "@/lib/job-url";
 import { upsertProfileRecord } from "@/lib/profile-store";
 import type { ParsedProfile } from "@/lib/resume-profile";
 import { parseResumeText } from "@/lib/resume-profile";
@@ -118,13 +119,25 @@ export async function saveProfile(
 ): Promise<ProfileFormState> {
   const userId = await requireUserId();
 
+  const rawLinkedin = optionalText(formData, "linkedinUrl", MAX.url);
+  const rawGithub = optionalText(formData, "githubUrl", MAX.url);
+  const linkedinUrl = rawLinkedin ? postingUrl(rawLinkedin) : null;
+  const githubUrl = rawGithub ? postingUrl(rawGithub) : null;
+
+  if (rawLinkedin && !linkedinUrl) {
+    return { error: "Enter a valid LinkedIn URL (https://…)." };
+  }
+  if (rawGithub && !githubUrl) {
+    return { error: "Enter a valid GitHub URL (https://…)." };
+  }
+
   const data: ParsedProfile = {
     fullName: optionalText(formData, "fullName", MAX.fullName),
     email: optionalText(formData, "email", MAX.email),
     phone: optionalText(formData, "phone", MAX.phone),
     location: optionalText(formData, "location", MAX.location),
-    linkedinUrl: optionalText(formData, "linkedinUrl", MAX.url),
-    githubUrl: optionalText(formData, "githubUrl", MAX.url),
+    linkedinUrl,
+    githubUrl,
     headline: optionalText(formData, "headline", MAX.headline),
     summary: optionalText(formData, "summary", MAX.summary),
     skills: parseSkillsField(formData),

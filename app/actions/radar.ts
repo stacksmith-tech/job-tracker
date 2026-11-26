@@ -47,9 +47,13 @@ export async function markFollowedUp(id: string) {
   revalidateRadarViews(id);
 }
 
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 export async function snoozeFollowUp(id: string, days = 7) {
   const userId = await requireUserId();
-  const safeDays = Math.min(Math.max(Math.round(days), 1), 60);
+  const normalizedDays =
+    typeof days === "number" && Number.isFinite(days) ? days : 7;
+  const safeDays = Math.min(Math.max(Math.round(normalizedDays), 1), 60);
   const existing = await prisma.application.findFirst({
     where: { id, userId },
     select: { id: true },
@@ -59,8 +63,8 @@ export async function snoozeFollowUp(id: string, days = 7) {
   }
 
   const nextFollowUpAt = addDays(new Date(), safeDays);
-  await prisma.application.update({
-    where: { id: existing.id },
+  await prisma.application.updateMany({
+    where: { id: existing.id, userId },
     data: { followUpAt: nextFollowUpAt },
   });
 
@@ -81,15 +85,27 @@ export async function updateFollowUpDate(id: string, formData: FormData) {
   const text = typeof raw === "string" ? raw.trim() : "";
   let followUpAt: Date | null = null;
   if (text) {
-    const parsed = new Date(`${text}T09:00:00`);
-    if (Number.isNaN(parsed.getTime())) {
+    const match = ISO_DATE_RE.exec(text);
+    if (!match) {
+      throw new Error("Enter a valid follow-up date.");
+    }
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const parsed = new Date(year, month - 1, day, 9, 0, 0);
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.getFullYear() !== year ||
+      parsed.getMonth() !== month - 1 ||
+      parsed.getDate() !== day
+    ) {
       throw new Error("Enter a valid follow-up date.");
     }
     followUpAt = parsed;
   }
 
-  await prisma.application.update({
-    where: { id: existing.id },
+  await prisma.application.updateMany({
+    where: { id: existing.id, userId },
     data: { followUpAt },
   });
 

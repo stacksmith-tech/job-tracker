@@ -47,6 +47,47 @@ export function docxXmlToText(xml: string) {
   return collapseBlankLines(decodeXmlEntities(stripped));
 }
 
+const MAX_DOCX_XML_BYTES = 10 * 1024 * 1024; // 10 MB decompressed XML cap (zip-bomb protection)
+
+async function readZipEntryWithLimit(
+  file: JSZip.JSZipObject,
+  maxBytes: number
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const stream = file.nodeStream("nodebuffer");
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      stream.pause();
+      if ("destroy" in stream && typeof stream.destroy === "function") {
+        (stream as NodeJS.ReadableStream & { destroy: () => void }).destroy();
+      }
+      reject(err);
+    };
+
+    stream.on("data", (chunk: Buffer | Uint8Array) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > maxBytes) {
+        fail(new ResumeTextError(CORRUPT));
+        return;
+      }
+      chunks.push(buf);
+    });
+
+    stream.on("error", () => fail(new ResumeTextError(CORRUPT)));
+    stream.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks, total).toString("utf8"));
+    });
+  });
+}
+
 export async function extractDocxText(buffer: Buffer) {
   let zip: JSZip;
   try {
@@ -60,7 +101,7 @@ export async function extractDocxText(buffer: Buffer) {
     throw new ResumeTextError(CORRUPT);
   }
 
-  const xml = await file.async("string");
+  const xml = await readZipEntryWithLimit(file, MAX_DOCX_XML_BYTES);
   const text = docxXmlToText(xml);
   if (!text) {
     throw new ResumeTextError(EMPTY_DOCX);

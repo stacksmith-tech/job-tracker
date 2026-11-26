@@ -51,5 +51,6 @@ export function applicationsCsvHeaders(filename: string) {
     "Content-Disposition": `attachment; filename="${filename}"`,
     "Cache-Control": "no-store, no-cache, must-revalidate",
     Pragma: "no-cache",
+    "X-Content-Type-Options": "nosniff",
   };
 }

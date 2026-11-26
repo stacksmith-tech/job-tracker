@@ -1,6 +1,7 @@
 "use server";
 
 import { Prisma } from "@prisma/client";
+import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
@@ -14,14 +15,29 @@ import {
 } from "@/lib/auth-validation";
 import { requireUserId } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
-import { resolveAppOrigin, sendPasswordResetEmail } from "@/lib/email";
+import {
+  isPasswordResetEmailConfigured,
+  resolveAppOrigin,
+  sendPasswordResetEmail,
+} from "@/lib/email";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import {
   consumePasswordResetToken,
   createPasswordResetToken,
 } from "@/lib/password-reset";
+import { checkRateLimit, getClientIpFromHeaders } from "@/lib/rate-limit";
 import { createSession, deleteCurrentSession, getSession } from "@/lib/session";
 import { clearThemeCookie, setThemeCookie } from "@/app/actions/theme";
+
+const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
+
+async function getRequestIp(): Promise<string> {
+  try {
+    return getClientIpFromHeaders(await headers());
+  } catch {
+    return "unknown";
+  }
+}
 
 export async function signInAction(
   _prev: AuthFormState,
@@ -33,6 +49,21 @@ export async function signInAction(
   }
 
   const { email, password, next } = parsed.data;
+  const ip = await getRequestIp();
+  const ipLimit = checkRateLimit(`signin:ip:${ip}`, {
+    limit: 40,
+    windowMs: FIFTEEN_MINUTES_MS,
+  });
+  const accountLimit = checkRateLimit(`signin:acct:${ip}:${email}`, {
+    limit: 15,
+    windowMs: FIFTEEN_MINUTES_MS,
+  });
+  if (!ipLimit.allowed || !accountLimit.allowed) {
+    return {
+      error: "Too many sign-in attempts. Please wait a few minutes and try again.",
+      values: { email },
+    };
+  }
 
   let userId: string | null = null;
   try {
@@ -49,6 +80,7 @@ export async function signInAction(
       };
     }
 
+    await deleteCurrentSession().catch(() => {});
     await createSession(user.id);
     await setThemeCookie(user.theme === "dark" ? "dark" : "light");
     userId = user.id;
@@ -78,6 +110,17 @@ export async function signUpAction(
   }
 
   const { name, email, password, next } = parsed.data;
+  const ip = await getRequestIp();
+  const ipLimit = checkRateLimit(`signup:ip:${ip}`, {
+    limit: 10,
+    windowMs: FIFTEEN_MINUTES_MS,
+  });
+  if (!ipLimit.allowed) {
+    return {
+      error: "Too many sign-up attempts. Please wait a few minutes and try again.",
+      values: { name: name ?? "", email },
+    };
+  }
 
   try {
     const existing = await prisma.user.findUnique({
@@ -104,6 +147,7 @@ export async function signUpAction(
       select: { id: true },
     });
 
+    await deleteCurrentSession().catch(() => {});
     await createSession(user.id);
     await setThemeCookie("light");
   } catch (error) {
@@ -158,6 +202,29 @@ export async function requestPasswordResetAction(
     };
   }
 
+  const ip = await getRequestIp();
+  const ipLimit = checkRateLimit(`reset-req:ip:${ip}`, {
+    limit: 15,
+    windowMs: FIFTEEN_MINUTES_MS,
+  });
+  const emailLimit = checkRateLimit(`reset-req:email:${email}`, {
+    limit: 5,
+    windowMs: FIFTEEN_MINUTES_MS,
+  });
+  if (!ipLimit.allowed || !emailLimit.allowed) {
+    return {
+      error: "Too many password reset requests. Please wait a few minutes and try again.",
+      values: { email },
+    };
+  }
+
+  if (!isPasswordResetEmailConfigured()) {
+    return {
+      error: "Password reset email service is not configured yet.",
+      values: { email },
+    };
+  }
+
   const neutralSuccess =
     "If an account with that email exists, we sent a password reset link. Check your inbox (and spam folder).";
 
@@ -178,7 +245,7 @@ export async function requestPasswordResetAction(
       });
 
       if (!sent.ok) {
-        return { error: sent.error, values: { email } };
+        console.error("[auth] Password reset delivery failed:", sent.error);
       }
     }
   } catch (error) {
@@ -199,6 +266,17 @@ export async function resetPasswordAction(
   const parsed = validateResetPasswordInput(formData);
   if (!parsed.ok) {
     return parsed.state;
+  }
+
+  const ip = await getRequestIp();
+  const ipLimit = checkRateLimit(`reset-consume:ip:${ip}`, {
+    limit: 10,
+    windowMs: FIFTEEN_MINUTES_MS,
+  });
+  if (!ipLimit.allowed) {
+    return {
+      error: "Too many password reset attempts. Please wait a few minutes and try again.",
+    };
   }
 
   const { token, password } = parsed.data;

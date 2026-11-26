@@ -5,6 +5,7 @@ import { parseApplicationStatus } from "@/lib/application-status";
 import { requireUserId } from "@/lib/current-user";
 import { parseCsv, type ApplicationCsvColumn } from "@/lib/csv";
 import { importValidatedRows } from "@/lib/applications-store";
+import { postingUrl } from "@/lib/job-url";
 
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 const MAX_IMPORT_ROWS = 500;
@@ -48,7 +49,7 @@ function cell(
   index: Map<string, number>,
   column: ApplicationCsvColumn | "userid"
 ) {
-  const i = index.get(column);
+  const i = index.get(column.toLowerCase());
   if (i == null || i >= row.length) return "";
   return row[i] ?? "";
 }
@@ -109,19 +110,28 @@ export async function importApplications(
   for (let i = 0; i < dataRows.length; i++) {
     const rowNumber = i + 2;
     const row = dataRows[i];
-    const id = cell(row, index, "id").trim();
-    const company = cell(row, index, "company").trim();
-    const role = cell(row, index, "role").trim();
+    const id = cell(row, index, "id").trim().slice(0, 64);
+    const company = cell(row, index, "company").trim().slice(0, 200);
+    const role = cell(row, index, "role").trim().slice(0, 200);
     const statusRaw = cell(row, index, "status");
     const statusValue = parseApplicationStatus(statusRaw);
-    const url = cell(row, index, "url").trim() || null;
-    const notes = cell(row, index, "notes").trim() || null;
+    const rawUrl = cell(row, index, "url").trim().slice(0, 2000);
+    const url = rawUrl ? postingUrl(rawUrl) : null;
+    const notes = cell(row, index, "notes").trim().slice(0, 4000) || null;
     const appliedRaw = cell(row, index, "appliedAt");
 
     if (!company || !role) {
       errors.push({
         row: rowNumber,
         reason: "Company and role are required.",
+      });
+      continue;
+    }
+
+    if (rawUrl && !url) {
+      errors.push({
+        row: rowNumber,
+        reason: "URL must be a valid http:// or https:// address.",
       });
       continue;
     }
@@ -160,6 +170,7 @@ export async function importApplications(
 
   revalidatePath("/applications");
   revalidatePath("/applications/board");
+  revalidatePath("/applications/radar");
 
   return {
     created: result.created,

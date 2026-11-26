@@ -132,22 +132,42 @@ export async function importValidatedRows(
   let updated = 0;
   let skipped = 0;
 
+  const candidateIds = Array.from(
+    new Set(rows.map((item) => item.id).filter(Boolean))
+  );
+
   await prisma.$transaction(async (tx) => {
+    const existingById = new Map<
+      string,
+      { id: string; userId: string; appliedAt: Date | null }
+    >();
+
+    if (candidateIds.length > 0) {
+      const existingRows = await tx.application.findMany({
+        where: { id: { in: candidateIds } },
+        select: { id: true, userId: true, appliedAt: true },
+      });
+      for (const row of existingRows) {
+        existingById.set(row.id, row);
+      }
+    }
+
     for (const item of rows) {
       const appliedAt = resolveAppliedAt(item.data.status, item.data.appliedAt);
 
       if (!item.id) {
+        const followUpAt = defaultFollowUpDate(
+          item.data.status,
+          appliedAt ?? new Date()
+        );
         await tx.application.create({
-          data: { ...item.data, appliedAt, userId },
+          data: { ...item.data, appliedAt, followUpAt, userId },
         });
         created += 1;
         continue;
       }
 
-      const existing = await tx.application.findUnique({
-        where: { id: item.id },
-        select: { id: true, userId: true, appliedAt: true },
-      });
+      const existing = existingById.get(item.id);
 
       if (existing && existing.userId !== userId) {
         skipped += 1;
@@ -159,23 +179,29 @@ export async function importValidatedRows(
       }
 
       if (existing) {
+        const nextAppliedAt = resolveAppliedAt(
+          item.data.status,
+          item.data.appliedAt,
+          existing.appliedAt
+        );
         await tx.application.update({
           where: { id: existing.id },
           data: {
             ...item.data,
-            appliedAt: resolveAppliedAt(
-              item.data.status,
-              item.data.appliedAt,
-              existing.appliedAt
-            ),
+            appliedAt: nextAppliedAt,
           },
         });
+        existing.appliedAt = nextAppliedAt;
         updated += 1;
         continue;
       }
 
+      const followUpAt = defaultFollowUpDate(
+        item.data.status,
+        appliedAt ?? new Date()
+      );
       await tx.application.create({
-        data: { ...item.data, appliedAt, userId },
+        data: { ...item.data, appliedAt, followUpAt, userId },
       });
       created += 1;
     }

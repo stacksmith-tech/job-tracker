@@ -16,12 +16,15 @@ export type WatchlistActionResult =
     }
   | { ok: false; error: string };
 
+const ALLOWED_ATS = new Set(["greenhouse", "lever", "ashby"]);
+const MAX_WATCHED_COMPANIES = 50;
+
 export async function addWatchedCompany(
   rawSlug: string,
   options?: { skipProbe?: boolean; ats?: string | null }
 ): Promise<WatchlistActionResult> {
   const userId = await requireUserId();
-  const slug = sanitizeBoardSlug(rawSlug);
+  const slug = sanitizeBoardSlug(typeof rawSlug === "string" ? rawSlug : "");
   if (!slug) {
     return {
       ok: false,
@@ -29,7 +32,26 @@ export async function addWatchedCompany(
     };
   }
 
-  let detectedAts: string | null = options?.ats ?? null;
+  const alreadyWatched = await prisma.watchedCompany.findUnique({
+    where: { userId_slug: { userId, slug } },
+    select: { id: true },
+  });
+  if (!alreadyWatched) {
+    const currentCount = await prisma.watchedCompany.count({ where: { userId } });
+    if (currentCount >= MAX_WATCHED_COMPANIES) {
+      return {
+        ok: false,
+        error: `You can watch at most ${MAX_WATCHED_COMPANIES} companies. Remove one first.`,
+      };
+    }
+  }
+
+  const normalizedAts =
+    typeof options?.ats === "string" && ALLOWED_ATS.has(options.ats)
+      ? options.ats
+      : null;
+
+  let detectedAts: string | null = normalizedAts;
   if (!options?.skipProbe) {
     const probed = await fetchCompanyBoard(slug);
     if (probed.jobs.length === 0) {

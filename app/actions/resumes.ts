@@ -9,6 +9,7 @@ import {
   MAX_RESUME_BYTES,
   newStoredName,
   RESUME_ERROR,
+  sanitizeResumeDisplayName,
   writeResumeFile,
 } from "@/lib/resume-storage";
 
@@ -39,7 +40,7 @@ export async function uploadResume(
     return { error: RESUME_ERROR };
   }
 
-  const fileName = file.name || "resume";
+  const fileName = sanitizeResumeDisplayName(file.name || "resume");
   const buffer = Buffer.from(await file.arrayBuffer());
   const identified = identifyResume(fileName, file.type, buffer);
   if ("error" in identified) {
@@ -66,42 +67,43 @@ export async function uploadResume(
     };
   }
 
-  const existing = await prisma.resume.findUnique({
+  const previous = await prisma.resume.findUnique({
     where: { userId },
+    select: { storedName: true, blobUrl: true },
   });
 
   try {
-    if (existing) {
-      await prisma.resume.update({
-        where: { id: existing.id },
-        data: {
-          fileName,
-          storedName: stored.storedName,
-          pathname: stored.pathname,
-          blobUrl: stored.blobUrl,
-          mimeType: identified.mimeType,
-          sizeBytes: buffer.length,
-        },
-      });
-      await deleteResumeFile(userId, existing.storedName, existing.blobUrl);
-    } else {
-      await prisma.resume.create({
-        data: {
-          userId,
-          fileName,
-          storedName: stored.storedName,
-          pathname: stored.pathname,
-          blobUrl: stored.blobUrl,
-          mimeType: identified.mimeType,
-          sizeBytes: buffer.length,
-        },
-      });
-    }
+    await prisma.resume.upsert({
+      where: { userId },
+      create: {
+        userId,
+        fileName,
+        storedName: stored.storedName,
+        pathname: stored.pathname,
+        blobUrl: stored.blobUrl,
+        mimeType: identified.mimeType,
+        sizeBytes: buffer.length,
+      },
+      update: {
+        fileName,
+        storedName: stored.storedName,
+        pathname: stored.pathname,
+        blobUrl: stored.blobUrl,
+        mimeType: identified.mimeType,
+        sizeBytes: buffer.length,
+      },
+    });
   } catch {
-    await deleteResumeFile(userId, stored.storedName, stored.blobUrl);
+    await deleteResumeFile(userId, stored.storedName, stored.blobUrl).catch(() => {});
     return {
       error: "Could not save the resume. Check the database and try again.",
     };
+  }
+
+  if (previous && previous.storedName !== stored.storedName) {
+    await deleteResumeFile(userId, previous.storedName, previous.blobUrl).catch(
+      () => {}
+    );
   }
 
   revalidateResume();

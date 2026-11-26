@@ -93,12 +93,35 @@ function extractHeadlineTokens(headline: string | null | undefined): string[] {
     .filter((token) => token.length >= 3 && !STOP_WORDS.has(token));
 }
 
+const JOB_ID_QUERY_PARAMS = new Set([
+  "jk",
+  "vjk",
+  "gh_jid",
+  "currentjobid",
+  "jobid",
+  "job_id",
+  "jid",
+]);
+
 export function normalizeUrlKey(url: string | null | undefined): string {
   if (!url) return "";
   try {
     const parsed = new URL(url.trim());
     const pathname = parsed.pathname.replace(/\/+$/, "");
-    return `${parsed.hostname.toLowerCase()}${pathname.toLowerCase()}`;
+    const retained: Array<[string, string]> = [];
+    for (const [key, value] of parsed.searchParams.entries()) {
+      const lowerKey = key.toLowerCase();
+      const trimmedVal = value.trim().toLowerCase();
+      if (JOB_ID_QUERY_PARAMS.has(lowerKey) && trimmedVal) {
+        retained.push([lowerKey, trimmedVal]);
+      }
+    }
+    retained.sort(([a], [b]) => a.localeCompare(b));
+    const querySuffix =
+      retained.length > 0
+        ? `?${retained.map(([k, v]) => `${k}=${v}`).join("&")}`
+        : "";
+    return `${parsed.hostname.toLowerCase()}${pathname.toLowerCase()}${querySuffix}`;
   } catch {
     return url.trim().toLowerCase();
   }
@@ -327,16 +350,22 @@ export function rankDiscoveredJobs(
     });
   }
 
+  const parseTimestamp = (raw: string | null): number => {
+    if (!raw) return 0;
+    const ms = new Date(raw).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  };
+
   scored.sort((a, b) => {
     if (sort === "newest") {
-      const timeA = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
-      const timeB = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
+      const timeA = parseTimestamp(a.publishedAt);
+      const timeB = parseTimestamp(b.publishedAt);
       if (timeB !== timeA) return timeB - timeA;
       return b.matchScore - a.matchScore;
     }
     if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
-    const timeA = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
-    const timeB = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
+    const timeA = parseTimestamp(a.publishedAt);
+    const timeB = parseTimestamp(b.publishedAt);
     return timeB - timeA;
   });
 

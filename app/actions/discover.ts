@@ -8,6 +8,7 @@ import {
   normalizeCompanyRoleKey,
   normalizeUrlKey,
 } from "@/lib/job-matcher";
+import { postingUrl } from "@/lib/job-url";
 
 export type SaveDiscoveredJobInput = {
   company: string;
@@ -26,12 +27,23 @@ export async function saveDiscoveredJob(
 ): Promise<SaveDiscoveredJobResult> {
   const userId = await requireUserId();
 
-  const company = input.company.trim().slice(0, 200);
-  const role = input.role.trim().slice(0, 200);
-  const url = input.url.trim().slice(0, 2000);
+  const company =
+    typeof input?.company === "string" ? input.company.trim().slice(0, 200) : "";
+  const role =
+    typeof input?.role === "string" ? input.role.trim().slice(0, 200) : "";
+  const rawUrl =
+    typeof input?.url === "string" ? input.url.trim().slice(0, 2000) : "";
+  const url = rawUrl ? postingUrl(rawUrl) : null;
+  const note =
+    typeof input?.note === "string" && input.note.trim()
+      ? input.note.trim().slice(0, 2000)
+      : null;
 
   if (!company || !role) {
     return { ok: false, error: "Company and role are required." };
+  }
+  if (rawUrl && !url) {
+    return { ok: false, error: "Job URL must be a valid http:// or https:// URL." };
   }
 
   const status = input.status === "APPLIED" ? "APPLIED" : "WISHLIST";
@@ -58,8 +70,8 @@ export async function saveDiscoveredJob(
     const created = await createApplicationRecord(userId, {
       company,
       role,
-      url: url || null,
-      notes: input.note?.trim() || null,
+      url,
+      notes: note,
       status,
       appliedAt: status === "APPLIED" ? new Date() : null,
     });

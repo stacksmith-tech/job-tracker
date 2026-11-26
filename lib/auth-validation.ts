@@ -91,26 +91,47 @@ export function isValidEmail(email: string): boolean {
   return email.length <= 254 && EMAIL_PATTERN.test(email);
 }
 
+const AUTH_REDIRECT_PREFIXES = [
+  "/sign-in",
+  "/sign-up",
+  "/forgot-password",
+  "/reset-password",
+];
+
 export function sanitizeNextPath(raw: unknown): string {
   if (typeof raw !== "string") return "/applications";
   const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
-    return "/applications";
-  }
   if (
-    trimmed === "/" ||
-    trimmed === "/sign-in" ||
-    trimmed.startsWith("/sign-in?") ||
-    trimmed === "/sign-up" ||
-    trimmed.startsWith("/sign-up?") ||
-    trimmed === "/forgot-password" ||
-    trimmed.startsWith("/forgot-password?") ||
-    trimmed === "/reset-password" ||
-    trimmed.startsWith("/reset-password?")
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\") ||
+    /[\x00-\x1f\x7f]/.test(trimmed)
   ) {
     return "/applications";
   }
-  return trimmed;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, "https://app.local");
+  } catch {
+    return "/applications";
+  }
+
+  if (parsed.origin !== "https://app.local") {
+    return "/applications";
+  }
+
+  const pathname = parsed.pathname;
+  if (
+    pathname === "/" ||
+    AUTH_REDIRECT_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    )
+  ) {
+    return "/applications";
+  }
+
+  return `${pathname}${parsed.search}${parsed.hash}`;
 }
 
 export function validateSignInInput(formData: FormData):

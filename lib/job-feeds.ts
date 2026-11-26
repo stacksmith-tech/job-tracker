@@ -5,6 +5,28 @@ import {
   type DiscoveredJob,
   type JobSource,
 } from "@/lib/job-matcher";
+import { postingUrl } from "@/lib/job-url";
+
+function safeIsoDateFromEpoch(
+  value: number | string | null | undefined,
+  unit: "seconds" | "ms"
+): string | null {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value <= 0) return null;
+    const ms = unit === "seconds" ? value * 1000 : value;
+    const parsed = new Date(ms);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  }
+  if (typeof value === "string" && value.trim()) {
+    const parsed = new Date(value.trim());
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  }
+  return null;
+}
+
+function safeFeedUrl(raw: string | null | undefined): string | null {
+  return postingUrl(raw);
+}
 
 export type FeedSourceFilter =
   | "all"
@@ -139,15 +161,10 @@ async function fetchHimalayasJobs(): Promise<DiscoveredJob[]> {
     "https://himalayas.app/jobs/api?limit=50"
   );
   return (data.jobs ?? [])
-    .filter((item) => item.title && item.companyName && item.applicationLink)
+    .filter((item) => item.title && item.companyName && safeFeedUrl(item.applicationLink))
     .map((item, idx) => {
       const description = item.description || item.excerpt || "";
-      const pubDate =
-        typeof item.pubDate === "number"
-          ? new Date(item.pubDate * 1000).toISOString()
-          : typeof item.pubDate === "string"
-            ? item.pubDate
-            : null;
+      const pubDate = safeIsoDateFromEpoch(item.pubDate, "seconds");
       const rawTags = (item.categories ?? []).map((cat) =>
         cat.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
       );
@@ -157,8 +174,8 @@ async function fetchHimalayasJobs(): Promise<DiscoveredJob[]> {
         source: "himalayas" as const,
         company: item.companyName!.trim(),
         role: item.title!.trim(),
-        url: item.applicationLink!.trim(),
-        logoUrl: item.companyLogo?.trim() || null,
+        url: safeFeedUrl(item.applicationLink)!,
+        logoUrl: safeFeedUrl(item.companyLogo),
         location: formatHimalayasLocation(item.locationRestrictions),
         remote: true,
         salary: formatNumericSalary(
@@ -219,7 +236,7 @@ async function fetchJobicyJobs(query?: string): Promise<DiscoveredJob[]> {
   }
 
   return (data.jobs ?? [])
-    .filter((item) => item.jobTitle && item.companyName && item.url)
+    .filter((item) => item.jobTitle && item.companyName && safeFeedUrl(item.url))
     .map((item) => {
       const description = item.jobDescription || item.jobExcerpt || "";
       const geo = item.jobGeo?.trim() || "USA";
@@ -235,8 +252,8 @@ async function fetchJobicyJobs(query?: string): Promise<DiscoveredJob[]> {
         source: "jobicy" as const,
         company: stripHtml(item.companyName!),
         role: stripHtml(item.jobTitle!),
-        url: item.url!.trim(),
-        logoUrl: item.companyLogo?.trim() || null,
+        url: safeFeedUrl(item.url)!,
+        logoUrl: safeFeedUrl(item.companyLogo),
         location,
         remote: true,
         salary: formatNumericSalary(
@@ -281,7 +298,7 @@ async function fetchRemotiveJobs(query?: string): Promise<DiscoveredJob[]> {
     `https://remotive.com/api/remote-jobs?${params.toString()}`
   );
   return (data.jobs ?? [])
-    .filter((item) => item.title && item.company_name && item.url)
+    .filter((item) => item.title && item.company_name && safeFeedUrl(item.url))
     .map((item) => {
       const description = item.description ?? "";
       return {
@@ -289,8 +306,8 @@ async function fetchRemotiveJobs(query?: string): Promise<DiscoveredJob[]> {
         source: "remotive" as const,
         company: item.company_name.trim(),
         role: item.title.trim(),
-        url: item.url.trim(),
-        logoUrl: item.company_logo?.trim() || null,
+        url: safeFeedUrl(item.url)!,
+        logoUrl: safeFeedUrl(item.company_logo),
         location: item.candidate_required_location?.trim() || "Remote",
         remote: true,
         salary: item.salary?.trim() || null,
@@ -365,7 +382,10 @@ async function fetchJSearchJobs(
   );
 
   return (data.data ?? [])
-    .filter((item) => item.job_title && item.employer_name && item.job_apply_link)
+    .filter(
+      (item) =>
+        item.job_title && item.employer_name && safeFeedUrl(item.job_apply_link)
+    )
     .map((item, idx) => {
       const cityState = [item.job_city, item.job_state]
         .filter(Boolean)
@@ -383,8 +403,8 @@ async function fetchJSearchJobs(
         source: "jsearch" as const,
         company: item.employer_name!.trim(),
         role: item.job_title!.trim(),
-        url: item.job_apply_link!.trim(),
-        logoUrl: item.employer_logo?.trim() || null,
+        url: safeFeedUrl(item.job_apply_link)!,
+        logoUrl: safeFeedUrl(item.employer_logo),
         location: formattedLoc,
         remote: Boolean(item.job_is_remote),
         salary: formatNumericSalary(
@@ -439,7 +459,8 @@ export function sanitizeBoardSlug(raw: string): string {
     .trim()
     .toLowerCase()
     .replace(/^https?:\/\/[^/]+\//, "")
-    .replace(/[^a-z0-9_-]/g, "");
+    .replace(/[^a-z0-9_-]/g, "")
+    .slice(0, 64);
 }
 
 export function titleCaseCompany(slug: string): string {
@@ -460,24 +481,27 @@ async function fetchGreenhouseBoard(
   );
   const company = options?.label ?? titleCaseCompany(slug);
   const maxItems = options?.limit ?? 80;
-  return (data.jobs ?? []).slice(0, maxItems).map((item) => {
-    const location = item.location?.name?.trim() || "Unspecified";
-    const description = item.content ?? "";
-    return {
-      externalId: `greenhouse:${slug}:${item.id}`,
-      source: "greenhouse" as const,
-      company,
-      role: item.title.trim(),
-      url: item.absolute_url,
-      location,
-      remote: /remote/i.test(location),
-      salary: null,
-      tags: ["Greenhouse"],
-      snippet: makeSnippet(description),
-      searchText: stripHtml(description).slice(0, 4000),
-      publishedAt: item.updated_at ?? null,
-    };
-  });
+  return (data.jobs ?? [])
+    .filter((item) => item.title && safeFeedUrl(item.absolute_url))
+    .slice(0, maxItems)
+    .map((item) => {
+      const location = item.location?.name?.trim() || "Unspecified";
+      const description = item.content ?? "";
+      return {
+        externalId: `greenhouse:${slug}:${item.id}`,
+        source: "greenhouse" as const,
+        company,
+        role: item.title.trim(),
+        url: safeFeedUrl(item.absolute_url)!,
+        location,
+        remote: /remote/i.test(location),
+        salary: null,
+        tags: ["Greenhouse"],
+        snippet: makeSnippet(description),
+        searchText: stripHtml(description).slice(0, 4000),
+        publishedAt: item.updated_at ?? null,
+      };
+    });
 }
 
 async function fetchLeverBoard(
@@ -493,28 +517,29 @@ async function fetchLeverBoard(
   }
   const company = options?.label ?? titleCaseCompany(slug);
   const maxItems = options?.limit ?? 80;
-  return data.slice(0, maxItems).map((item) => {
-    const location = item.categories?.location?.trim() || "Unspecified";
-    const description = item.descriptionPlain ?? "";
-    return {
-      externalId: `lever:${slug}:${item.id}`,
-      source: "lever" as const,
-      company,
-      role: item.text.trim(),
-      url: item.hostedUrl,
-      location,
-      remote: /remote/i.test(location),
-      salary: null,
-      tags: [item.categories?.team, item.categories?.commitment].filter(
-        (v): v is string => Boolean(v)
-      ),
-      snippet: makeSnippet(description),
-      searchText: description.slice(0, 4000),
-      publishedAt: item.createdAt
-        ? new Date(item.createdAt).toISOString()
-        : null,
-    };
-  });
+  return data
+    .filter((item) => item.text && safeFeedUrl(item.hostedUrl))
+    .slice(0, maxItems)
+    .map((item) => {
+      const location = item.categories?.location?.trim() || "Unspecified";
+      const description = item.descriptionPlain ?? "";
+      return {
+        externalId: `lever:${slug}:${item.id}`,
+        source: "lever" as const,
+        company,
+        role: item.text.trim(),
+        url: safeFeedUrl(item.hostedUrl)!,
+        location,
+        remote: /remote/i.test(location),
+        salary: null,
+        tags: [item.categories?.team, item.categories?.commitment].filter(
+          (v): v is string => Boolean(v)
+        ),
+        snippet: makeSnippet(description),
+        searchText: description.slice(0, 4000),
+        publishedAt: safeIsoDateFromEpoch(item.createdAt, "ms"),
+      };
+    });
 }
 
 async function fetchAshbyBoard(
@@ -530,25 +555,28 @@ async function fetchAshbyBoard(
   }
   const company = options?.label ?? titleCaseCompany(slug);
   const maxItems = options?.limit ?? 80;
-  return data.jobs.slice(0, maxItems).map((item) => {
-    const location =
-      item.location?.trim() || (item.isRemote ? "Remote" : "Unspecified");
-    const description = item.descriptionPlain ?? "";
-    return {
-      externalId: `ashby:${slug}:${item.id}`,
-      source: "ashby" as const,
-      company,
-      role: item.title.trim(),
-      url: item.jobUrl,
-      location,
-      remote: Boolean(item.isRemote) || /remote/i.test(location),
-      salary: null,
-      tags: item.department ? [item.department] : ["Ashby"],
-      snippet: makeSnippet(description),
-      searchText: description.slice(0, 4000),
-      publishedAt: item.publishedAt ?? null,
-    };
-  });
+  return data.jobs
+    .filter((item) => item.title && safeFeedUrl(item.jobUrl))
+    .slice(0, maxItems)
+    .map((item) => {
+      const location =
+        item.location?.trim() || (item.isRemote ? "Remote" : "Unspecified");
+      const description = item.descriptionPlain ?? "";
+      return {
+        externalId: `ashby:${slug}:${item.id}`,
+        source: "ashby" as const,
+        company,
+        role: item.title.trim(),
+        url: safeFeedUrl(item.jobUrl)!,
+        location,
+        remote: Boolean(item.isRemote) || /remote/i.test(location),
+        salary: null,
+        tags: item.department ? [item.department] : ["Ashby"],
+        snippet: makeSnippet(description),
+        searchText: description.slice(0, 4000),
+        publishedAt: item.publishedAt ?? null,
+      };
+    });
 }
 
 async function fetchCuratedUsTechBoards(): Promise<DiscoveredJob[]> {

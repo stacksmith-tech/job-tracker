@@ -230,15 +230,69 @@ export async function deleteResumeFile(
   }
 }
 
-export async function streamToBuffer(stream: ReadableStream) {
+export function sanitizeResumeDisplayName(fileName: string): string {
+  return (
+    fileName
+      .replace(/[\x00-\x1f\x7f]/g, "")
+      .replace(/[/\\"]/g, "_")
+      .trim()
+      .slice(0, 200) || "resume"
+  );
+}
+
+export function resumeDownloadHeaders(fileName: string, mimeType: string) {
+  const cleaned = sanitizeResumeDisplayName(fileName);
+  const ext = mimeType.includes("wordprocessingml") ? ".docx" : ".pdf";
+  const utf8Name = cleaned.toLowerCase().endsWith(ext)
+    ? cleaned
+    : `${cleaned}${ext}`;
+
+  // HTTP header values must be ISO-8859-1 / ASCII-safe; non-ASCII filenames otherwise throw TypeError in Headers().
+  const asciiBase =
+    utf8Name
+      .normalize("NFKD")
+      .replace(/[^\x20-\x7e]/g, "_")
+      .replace(/[/\\";]/g, "_")
+      .replace(/\s+/g, " ")
+      .trim() || `resume${ext}`;
+  const asciiName = asciiBase.toLowerCase().endsWith(ext)
+    ? asciiBase
+    : `${asciiBase}${ext}`;
+
+  const encodedUtf8 = encodeURIComponent(utf8Name).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+
+  return {
+    asciiName,
+    contentDisposition: `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedUtf8}`,
+  };
+}
+
+export async function streamToBuffer(
+  stream: ReadableStream,
+  maxBytes = MAX_RESUME_BYTES + 1024
+) {
   const reader = stream.getReader();
   const chunks: Buffer[] = [];
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(Buffer.from(value));
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const buf = Buffer.from(value);
+      total += buf.length;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error("Resume file exceeds maximum allowed size.");
+      }
+      chunks.push(buf);
+    }
+  } finally {
+    reader.releaseLock();
   }
-  return Buffer.concat(chunks);
+  return Buffer.concat(chunks, total);
 }
 
 export async function readResumeBuffer(

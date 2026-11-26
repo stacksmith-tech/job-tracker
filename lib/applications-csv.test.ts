@@ -274,4 +274,23 @@ describe("board actions round-trip through CSV upload", () => {
     expect(updated?.status).toBe("APPLIED");
     expect(updated?.appliedAt?.toISOString()).toBe(appliedAt.toISOString());
   });
+
+  it("upload with explicit appliedAt preserves the CSV date and rejects unsafe URLs", async () => {
+    const csv = [
+      "company,role,status,url,appliedAt",
+      "DateCo,Engineer,APPLIED,https://dateco.example/jobs/1,2026-03-15T00:00:00.000Z",
+      "EvilCo,Engineer,WISHLIST,javascript:alert(1),",
+    ].join("\n");
+    const result = await importApplications({}, csvForm(csv));
+
+    expect(result.created).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(result.errors).toHaveLength(1);
+
+    const rows = await prisma.application.findMany({ where: { userId: USER_A } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.company).toBe("DateCo");
+    expect(rows[0]?.appliedAt?.toISOString()).toBe("2026-03-15T00:00:00.000Z");
+    expect(rows[0]?.followUpAt).toBeInstanceOf(Date);
+  });
 });

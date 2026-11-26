@@ -13,10 +13,25 @@ import {
   normalizeCompanyRoleKey,
   normalizeUrlKey,
 } from "@/lib/job-matcher";
+import { postingUrl } from "@/lib/job-url";
 
 export const dynamic = "force-dynamic";
 
 const ALLOWED_STATUSES = new Set<string>(Object.values(ApplicationStatus));
+
+async function parseJsonObject(
+  request: Request
+): Promise<Record<string, unknown> | null> {
+  try {
+    const raw: unknown = await request.json();
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return null;
+    }
+    return raw as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
 
 function parseStatus(
   value: unknown,
@@ -99,10 +114,8 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
+  const body = await parseJsonObject(request);
+  if (!body) {
     return NextResponse.json(
       { error: "Invalid JSON payload." },
       { status: 400, headers }
@@ -113,8 +126,15 @@ export async function POST(request: Request) {
     typeof body.company === "string" ? body.company.trim().slice(0, 200) : "";
   const role =
     typeof body.role === "string" ? body.role.trim().slice(0, 200) : "";
-  const url =
+  const rawUrl =
     typeof body.url === "string" ? body.url.trim().slice(0, 2000) : "";
+  const url = rawUrl ? postingUrl(rawUrl) : null;
+  if (rawUrl && !url) {
+    return NextResponse.json(
+      { error: "Job URL must be a valid http:// or https:// URL." },
+      { status: 400, headers }
+    );
+  }
   const notes =
     typeof body.notes === "string" && body.notes.trim()
       ? body.notes.trim().slice(0, 2000)
@@ -150,8 +170,8 @@ export async function POST(request: Request) {
         await updateApplicationStatusRecord(userId, duplicate.id, status);
       }
       if (notes !== null && notes !== duplicate.notes) {
-        await prisma.application.update({
-          where: { id: duplicate.id },
+        await prisma.application.updateMany({
+          where: { id: duplicate.id, userId },
           data: { notes },
         });
       }
@@ -181,7 +201,7 @@ export async function POST(request: Request) {
   const created = await createApplicationRecord(userId, {
     company,
     role,
-    url: url || null,
+    url,
     notes,
     status,
     appliedAt: status === "APPLIED" ? new Date() : null,
@@ -208,10 +228,8 @@ export async function PATCH(request: Request) {
     );
   }
 
-  let body: Record<string, unknown>;
-  try {
-    body = (await request.json()) as Record<string, unknown>;
-  } catch {
+  const body = await parseJsonObject(request);
+  if (!body) {
     return NextResponse.json(
       { error: "Invalid JSON payload." },
       { status: 400, headers }
@@ -222,6 +240,16 @@ export async function PATCH(request: Request) {
   if (!id) {
     return NextResponse.json(
       { error: "Application id is required." },
+      { status: 400, headers }
+    );
+  }
+
+  if (
+    body.status !== undefined &&
+    (typeof body.status !== "string" || !ALLOWED_STATUSES.has(body.status))
+  ) {
+    return NextResponse.json(
+      { error: "Invalid application status." },
       { status: 400, headers }
     );
   }
@@ -246,8 +274,8 @@ export async function PATCH(request: Request) {
   let nextNotes = existing.notes ?? "";
   if (typeof body.notes === "string") {
     const trimmed = body.notes.trim().slice(0, 2000);
-    await prisma.application.update({
-      where: { id: existing.id },
+    await prisma.application.updateMany({
+      where: { id: existing.id, userId },
       data: { notes: trimmed || null },
     });
     nextNotes = trimmed;

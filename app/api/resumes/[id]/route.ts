@@ -1,18 +1,9 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserId } from "@/lib/current-user";
 import { prisma } from "@/lib/db";
-import { readResumeFile } from "@/lib/resume-storage";
+import { readResumeFile, resumeDownloadHeaders } from "@/lib/resume-storage";
 
 export const dynamic = "force-dynamic";
-
-function downloadName(fileName: string, mimeType: string) {
-  const base = fileName.replace(/[/\\"]/g, "_").trim() || "resume";
-  const lower = base.toLowerCase();
-  if (mimeType.includes("wordprocessingml")) {
-    return lower.endsWith(".docx") ? base : `${base}.docx`;
-  }
-  return lower.endsWith(".pdf") ? base : `${base}.pdf`;
-}
 
 export async function GET(
   _request: Request,
@@ -43,10 +34,15 @@ export async function GET(
     return new NextResponse("File missing", { status: 404 });
   }
 
+  const { contentDisposition } = resumeDownloadHeaders(
+    resume.fileName,
+    resume.mimeType
+  );
   const headers: Record<string, string> = {
     "Content-Type": file.contentType || resume.mimeType,
-    "Content-Disposition": `attachment; filename="${downloadName(resume.fileName, resume.mimeType)}"`,
+    "Content-Disposition": contentDisposition,
     "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
   };
   if (file.size > 0) {
     headers["Content-Length"] = String(file.size);

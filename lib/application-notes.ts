@@ -22,36 +22,43 @@ export async function migrateLegacyNotes(
   userId: string,
   applicationId: string
 ) {
-  const application = await prisma.application.findFirst({
-    where: { id: applicationId, userId },
-    select: { id: true, notes: true, createdAt: true },
-  });
-  if (!application) return null;
+  return prisma.$transaction(async (tx) => {
+    const application = await tx.application.findFirst({
+      where: { id: applicationId, userId },
+      select: { id: true, notes: true, createdAt: true },
+    });
+    if (!application) return null;
 
-  const blob = application.notes?.trim();
-  if (!blob) return application;
+    const blob = application.notes?.trim();
+    if (!blob) return application;
 
-  const existing = await prisma.applicationNote.count({
-    where: { applicationId: application.id, userId },
-  });
-  if (existing > 0) return application;
+    const existing = await tx.applicationNote.count({
+      where: { applicationId: application.id, userId },
+    });
+    if (existing > 0) return application;
 
-  await prisma.$transaction([
-    prisma.applicationNote.create({
+    // Atomically claim the legacy notes blob so concurrent requests cannot duplicate the note.
+    const claimed = await tx.application.updateMany({
+      where: {
+        id: application.id,
+        userId,
+        notes: application.notes,
+      },
+      data: { notes: null },
+    });
+    if (claimed.count === 0) return application;
+
+    await tx.applicationNote.create({
       data: {
         applicationId: application.id,
         userId,
         body: blob,
         createdAt: application.createdAt,
       },
-    }),
-    prisma.application.update({
-      where: { id: application.id },
-      data: { notes: null },
-    }),
-  ]);
+    });
 
-  return application;
+    return application;
+  });
 }
 
 export async function createApplicationNoteRecord(
@@ -76,9 +83,12 @@ export async function createApplicationNoteRecord(
 
 export async function deleteApplicationNoteRecord(
   userId: string,
-  noteId: string
+  noteId: string,
+  applicationId?: string
 ) {
   return prisma.applicationNote.deleteMany({
-    where: { id: noteId, userId },
+    where: applicationId
+      ? { id: noteId, userId, applicationId }
+      : { id: noteId, userId },
   });
 }
