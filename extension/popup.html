@@ -65,6 +65,12 @@
         color: var(--fg);
         background: var(--bg);
       }
+      button:focus-visible,
+      a:focus-visible,
+      input[type="checkbox"]:focus-visible {
+        outline: 2px solid #10b981;
+        outline-offset: 2px;
+      }
       header {
         display: flex;
         align-items: center;
@@ -148,6 +154,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 8px;
         font-size: 11.5px;
         color: var(--fg-muted);
         padding: 6px 10px;
@@ -157,6 +164,13 @@
       }
       .stats-strip strong {
         color: var(--fg);
+      }
+      .resume-badge {
+        max-width: 145px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
       label {
         display: block;
@@ -192,6 +206,15 @@
       .row {
         display: flex;
         gap: 6px;
+      }
+      .token-wrap {
+        display: flex;
+        gap: 6px;
+        align-items: stretch;
+      }
+      .token-wrap input {
+        flex: 1;
+        min-width: 0;
       }
       .grid-2 {
         display: grid;
@@ -355,39 +378,81 @@
   <body>
     <header>
       <span class="brand">
-        <span class="brand-dot"></span>
+        <span class="brand-dot" aria-hidden="true"></span>
         Job Tracker
       </span>
       <div class="header-actions">
-        <a id="openDashboardLink" class="link-btn" href="#" target="_blank" rel="noopener noreferrer">
+        <a id="openDashboardLink" class="link-btn" href="https://job-tracker-kappa-orpin.vercel.app/applications" target="_blank" rel="noopener noreferrer">
           Dashboard ↗
         </a>
-        <button id="toggleSettings" class="link-btn" type="button">Settings</button>
+        <button
+          id="toggleSettings"
+          class="link-btn"
+          type="button"
+          aria-expanded="false"
+          aria-controls="settingsPanel"
+        >
+          Settings
+        </button>
       </div>
     </header>
 
-    <div class="tabs" role="tablist">
-      <button id="tabJobBtn" class="tab-btn active" type="button" role="tab" aria-selected="true">
+    <div class="tabs" role="tablist" aria-label="Job Tracker views">
+      <button
+        id="tabJobBtn"
+        class="tab-btn active"
+        type="button"
+        role="tab"
+        aria-selected="true"
+        aria-controls="jobTab"
+      >
         Current Job
       </button>
-      <button id="tabCopyBtn" class="tab-btn" type="button" role="tab" aria-selected="false">
+      <button
+        id="tabCopyBtn"
+        class="tab-btn"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="copyTab"
+        tabindex="-1"
+      >
         Quick Copy
       </button>
     </div>
 
     <!-- Settings Panel -->
-    <section id="settingsPanel" class="section card hidden">
+    <section id="settingsPanel" class="section card hidden" aria-label="Extension settings">
       <div>
         <label for="appUrl">App URL</label>
         <input
           id="appUrl"
           type="url"
           placeholder="https://job-tracker-kappa-orpin.vercel.app"
+          autocomplete="off"
+          spellcheck="false"
         />
       </div>
       <div>
         <label for="apiToken">API Token (Profile → Chrome Extension)</label>
-        <input id="apiToken" type="password" placeholder="jt_ext_..." />
+        <div class="token-wrap">
+          <input
+            id="apiToken"
+            type="password"
+            placeholder="jt_ext_..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button
+            id="toggleTokenVisibility"
+            class="copy-btn"
+            type="button"
+            aria-label="Show API token"
+            aria-pressed="false"
+          >
+            Show
+          </button>
+        </div>
       </div>
 
       <label class="checkbox-row">
@@ -445,10 +510,10 @@
     </section>
 
     <!-- Tab 1: Current Job -->
-    <div id="jobTab">
+    <div id="jobTab" role="tabpanel" aria-labelledby="tabJobBtn">
       <div id="statsStrip" class="stats-strip hidden" style="margin-bottom: 10px;">
         <span id="statsText">Pipeline loaded</span>
-        <span id="resumeBadge" class="pill neutral hidden">No resume</span>
+        <span id="resumeBadge" class="pill neutral resume-badge hidden">No resume</span>
       </div>
 
       <section class="section">
@@ -502,7 +567,7 @@
 
         <div id="trackedActions" class="hidden" style="display:flex;flex-direction:column;gap:7px;">
           <div class="row">
-            <select id="trackedStatusSelect">
+            <select id="trackedStatusSelect" aria-label="Application status">
               <option value="WISHLIST">WISHLIST</option>
               <option value="APPLIED">APPLIED</option>
               <option value="INTERVIEW">INTERVIEW</option>
@@ -521,13 +586,13 @@
     </div>
 
     <!-- Tab 2: Quick Copy -->
-    <div id="copyTab" class="hidden">
+    <div id="copyTab" class="hidden" role="tabpanel" aria-labelledby="tabCopyBtn">
       <section class="section">
         <div id="copyList" class="section" style="margin-bottom:0;"></div>
       </section>
     </div>
 
-    <div id="statusBox" class="status"></div>
+    <div id="statusBox" class="status" role="status" aria-live="polite"></div>
 
     <script src="shared.js"></script>
     <script src="popup.js"></script>

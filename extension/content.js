@@ -5,9 +5,13 @@
   const shared = globalThis.JobTrackerShared;
   if (!shared) return;
 
+  const DEFAULT_APP_URL = "https://job-tracker-kappa-orpin.vercel.app";
+  const STATUS_OPTIONS = ["WISHLIST", "APPLIED", "INTERVIEW", "OFFER", "REJECTED"];
+
   const state = {
     dismissed: false,
     expanded: false,
+    invalidated: false,
     config: null,
     profileData: null,
     job: null,
@@ -16,42 +20,86 @@
     statusMsg: "",
     statusKind: "info",
     busy: false,
-    lastSignature: "",
+    lastIdentitySig: "",
+    lastContentSig: "",
+    lastUrl: window.location.href,
   };
 
+  let refreshSeq = 0;
+  let debounceTimer = null;
+  let observer = null;
+
+  function isContextInvalidatedError(msg) {
+    return /context invalidated|receiving end does not exist/i.test(String(msg || ""));
+  }
+
   function sendMsg(payload) {
+    if (state.invalidated) {
+      return Promise.resolve({ ok: false, error: "Extension reloaded. Refresh this tab." });
+    }
     return new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage(payload, (res) => {
           if (chrome.runtime.lastError) {
-            resolve({ ok: false, error: chrome.runtime.lastError.message });
+            const errMsg = chrome.runtime.lastError.message || "Extension error";
+            if (isContextInvalidatedError(errMsg)) {
+              teardown(true);
+            }
+            resolve({ ok: false, error: errMsg });
             return;
           }
           resolve(res || { ok: false, error: "No response" });
         });
       } catch (err) {
-        resolve({ ok: false, error: err?.message || "Extension disconnected" });
+        const errMsg = err?.message || "Extension disconnected";
+        if (isContextInvalidatedError(errMsg)) {
+          teardown(true);
+        }
+        resolve({ ok: false, error: errMsg });
       }
     });
   }
 
-  function escapeHtml(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+  function el(tag, props = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "className") {
+        node.className = v;
+      } else if (k === "textContent") {
+        node.textContent = String(v);
+      } else if (k === "style" && typeof v === "object") {
+        Object.assign(node.style, v);
+      } else if (k.startsWith("on") && typeof v === "function") {
+        node.addEventListener(k.slice(2).toLowerCase(), v);
+      } else if (k === "disabled" || k === "selected") {
+        node[k] = Boolean(v);
+      } else {
+        node.setAttribute(k, String(v));
+      }
+    }
+    for (const child of Array.isArray(children) ? children : [children]) {
+      if (child === undefined || child === null || child === false) continue;
+      node.appendChild(
+        typeof child === "string" ? document.createTextNode(child) : child
+      );
+    }
+    return node;
   }
 
   const host = document.createElement("div");
   host.id = "job-tracker-copilot-host";
   host.style.cssText =
-    "position:fixed;right:18px;bottom:18px;z-index:2147483640;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;";
+    "position:fixed;right:18px;bottom:18px;z-index:2147483640;display:none;";
   const shadow = host.attachShadow({ mode: "open" });
 
-  const style = document.createElement("style");
-  style.textContent = `
+  const CSS_TEXT = `
     :host {
+      all: initial;
+      display: block;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 12.5px;
+      line-height: 1.4;
       --bg: #ffffff;
       --bg-muted: #f4f4f5;
       --fg: #18181b;
@@ -65,7 +113,11 @@
       --amber-bg: rgba(245, 158, 11, 0.14);
       --amber-fg: #b45309;
       --amber-border: rgba(245, 158, 11, 0.35);
+      --err-bg: rgba(239, 68, 68, 0.14);
+      --err-fg: #dc2626;
+      --err-border: rgba(239, 68, 68, 0.35);
       --shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+      color: var(--fg);
     }
     @media (prefers-color-scheme: dark) {
       :host {
@@ -82,10 +134,17 @@
         --amber-bg: rgba(245, 158, 11, 0.18);
         --amber-fg: #fcd34d;
         --amber-border: rgba(245, 158, 11, 0.35);
+        --err-bg: rgba(239, 68, 68, 0.18);
+        --err-fg: #fca5a5;
+        --err-border: rgba(239, 68, 68, 0.35);
         --shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
       }
     }
-    * { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; font-family: inherit; }
+    button:focus-visible, select:focus-visible, a:focus-visible {
+      outline: 2px solid #10b981;
+      outline-offset: 2px;
+    }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -97,6 +156,7 @@
       color: var(--fg);
       font-size: 12.5px;
       font-weight: 600;
+      line-height: 1.2;
       box-shadow: var(--shadow);
       cursor: pointer;
       transition: transform 0.15s ease, border-color 0.15s ease;
@@ -155,6 +215,11 @@
       font-weight: 700;
       font-size: 12.5px;
     }
+    .head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+    }
     .icon-btn {
       background: transparent;
       border: none;
@@ -162,7 +227,7 @@
       cursor: pointer;
       padding: 3px 6px;
       border-radius: 6px;
-      font-size: 13px;
+      font-size: 14px;
       line-height: 1;
     }
     .icon-btn:hover { background: var(--border); color: var(--fg); }
@@ -172,8 +237,8 @@
       flex-direction: column;
       gap: 10px;
     }
-    .role { font-weight: 700; font-size: 13.5px; line-height: 1.3; }
-    .meta { color: var(--fg-muted); font-size: 11.5px; margin-top: 2px; }
+    .role { font-weight: 700; font-size: 13.5px; line-height: 1.3; word-break: break-word; }
+    .meta { color: var(--fg-muted); font-size: 11.5px; margin-top: 2px; word-break: break-word; }
     .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
     .label {
       font-size: 10.5px;
@@ -182,7 +247,8 @@
       letter-spacing: 0.04em;
       color: var(--fg-muted);
     }
-    .row { display: flex; gap: 6px; }
+    .row { display: flex; gap: 6px; align-items: center; }
+    .row-between { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
     button.btn {
       flex: 1;
       padding: 7px 10px;
@@ -217,6 +283,7 @@
       font-size: 11.5px;
       border: 1px solid var(--border);
       background: var(--bg-muted);
+      color: var(--fg);
     }
     .status-msg.ok {
       background: var(--emerald-bg);
@@ -224,9 +291,9 @@
       border-color: var(--emerald-border);
     }
     .status-msg.err {
-      background: rgba(239, 68, 68, 0.14);
-      color: #dc2626;
-      border-color: rgba(239, 68, 68, 0.35);
+      background: var(--err-bg);
+      color: var(--err-fg);
+      border-color: var(--err-border);
     }
     a.tracker-link {
       display: inline-flex;
@@ -240,12 +307,27 @@
     a.tracker-link:hover { color: var(--fg); }
   `;
 
+  try {
+    if (typeof CSSStyleSheet === "function" && "adoptedStyleSheets" in shadow) {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(CSS_TEXT);
+      shadow.adoptedStyleSheets = [sheet];
+    } else {
+      const style = document.createElement("style");
+      style.textContent = CSS_TEXT;
+      shadow.appendChild(style);
+    }
+  } catch {
+    const style = document.createElement("style");
+    style.textContent = CSS_TEXT;
+    shadow.appendChild(style);
+  }
+
   const container = document.createElement("div");
-  shadow.appendChild(style);
   shadow.appendChild(container);
 
   function render() {
-    if (state.dismissed || !state.config?.copilotEnabled) {
+    if (state.dismissed || state.invalidated || !state.config?.copilotEnabled) {
       host.style.display = "none";
       return;
     }
@@ -260,140 +342,245 @@
     const match = state.match;
     const tracked = state.tracked;
 
+    container.replaceChildren();
+
     if (!state.expanded) {
+      const scoreNum = Number(match?.matchScore) || 0;
       const scoreText =
         connected && match?.hasCriteria
-          ? `${match.matchScore}% match`
+          ? `${scoreNum}% match`
           : connected
             ? "Job Tracker"
             : "Connect JT";
-      const trackedText = tracked?.tracked ? `· ${tracked.status}` : "";
-      container.innerHTML = `
-        <button class="pill" id="jt-expand" title="Open Job Tracker Copilot">
-          <span class="dot"></span>
-          <span>${escapeHtml(scoreText)}</span>
-          ${trackedText ? `<span class="badge good">${escapeHtml(trackedText.slice(2))}</span>` : ""}
-        </button>
-      `;
-      container.querySelector("#jt-expand")?.addEventListener("click", () => {
-        state.expanded = true;
-        render();
-      });
+
+      const pillBtn = el(
+        "button",
+        {
+          type: "button",
+          className: "pill",
+          id: "jt-expand",
+          title: "Open Job Tracker Copilot",
+          "aria-expanded": "false",
+          onClick: () => {
+            state.expanded = true;
+            render();
+          },
+        },
+        [
+          el("span", { className: "dot", "aria-hidden": "true" }),
+          el("span", { textContent: scoreText }),
+          tracked?.tracked
+            ? el("span", { className: "badge good", textContent: tracked.status })
+            : null,
+        ]
+      );
+      container.appendChild(pillBtn);
       return;
     }
 
-    const appUrl = state.config?.appUrl || "https://job-tracker-kappa-orpin.vercel.app";
+    const safeAppUrl = shared.safeHttpUrl(state.config?.appUrl) || DEFAULT_APP_URL;
+    const scoreNum = Number(match?.matchScore) || 0;
     const matchClass =
-      match && match.matchScore >= 65
-        ? "good"
-        : match && match.matchScore >= 35
-          ? "warn"
-          : "";
+      match && scoreNum >= 65 ? "good" : match && scoreNum >= 35 ? "warn" : "";
 
-    container.innerHTML = `
-      <div class="card">
-        <div class="card-head">
-          <span class="brand"><span class="dot"></span>Job Tracker</span>
-          <div>
-            <button class="icon-btn" id="jt-collapse" title="Collapse">−</button>
-            <button class="icon-btn" id="jt-dismiss" title="Hide on this tab">×</button>
-          </div>
-        </div>
-        <div class="body">
-          <div>
-            <div class="role">${escapeHtml(job.role || "Job Posting")}</div>
-            <div class="meta">
-              ${escapeHtml([job.company, job.location, job.salary].filter(Boolean).join(" · "))}
-            </div>
-          </div>
+    const bodyChildren = [];
 
-          ${
-            !connected
-              ? `<div class="status-msg">Open the Job Tracker toolbar icon → Settings to paste your API token.</div>`
-              : `
-                ${
-                  match?.hasCriteria
-                    ? `
-                      <div>
-                        <div class="row" style="align-items:center;justify-content:space-between;">
-                          <span class="label">Resume Match</span>
-                          <span class="badge ${matchClass}">${match.matchScore}% match</span>
-                        </div>
-                        ${
-                          match.matchedSkills.length > 0
-                            ? `<div class="chips">${match.matchedSkills
-                                .slice(0, 6)
-                                .map((s) => `<span class="badge good">${escapeHtml(s)}</span>`)
-                                .join("")}</div>`
-                            : ""
-                        }
-                        ${
-                          match.missingKeywords.length > 0
-                            ? `<div class="label" style="margin-top:7px;">Mentioned in JD</div>
-                               <div class="chips">${match.missingKeywords
-                                 .slice(0, 5)
-                                 .map((k) => `<span class="badge warn">+ ${escapeHtml(k)}</span>`)
-                                 .join("")}</div>`
-                            : ""
-                        }
-                      </div>
-                    `
-                    : ""
-                }
+    // Job header
+    const metaText = [job.company, job.location, job.salary].filter(Boolean).join(" · ");
+    bodyChildren.push(
+      el("div", {}, [
+        el("div", { className: "role", textContent: job.role || "Job Posting" }),
+        metaText ? el("div", { className: "meta", textContent: metaText }) : null,
+      ])
+    );
 
-                <button class="btn primary" id="jt-autofill" ${state.busy ? "disabled" : ""}>
-                  ${state.busy ? "Working…" : "Autofill Form + Attach Resume"}
-                </button>
+    if (!connected) {
+      bodyChildren.push(
+        el("div", {
+          className: "status-msg",
+          textContent: "Open the Job Tracker toolbar icon → Settings to paste your API token.",
+        })
+      );
+    } else {
+      if (match?.hasCriteria) {
+        const matchSectionChildren = [
+          el("div", { className: "row-between" }, [
+            el("span", { className: "label", textContent: "Resume Match" }),
+            el("span", {
+              className: `badge ${matchClass}`.trim(),
+              textContent: `${scoreNum}% match`,
+            }),
+          ]),
+        ];
 
-                ${
-                  tracked?.tracked
-                    ? `
-                      <div class="row">
-                        <select id="jt-status-select">
-                          ${["WISHLIST", "APPLIED", "INTERVIEW", "OFFER", "REJECTED"]
-                            .map(
-                              (st) =>
-                                `<option value="${st}" ${tracked.status === st ? "selected" : ""}>${st}</option>`
-                            )
-                            .join("")}
-                        </select>
-                        <button class="btn" id="jt-update-status" style="flex:0 0 auto;" ${state.busy ? "disabled" : ""}>Update</button>
-                      </div>
-                      <a class="tracker-link" href="${escapeHtml(`${appUrl}/applications/${tracked.applicationId}`)}" target="_blank" rel="noopener noreferrer">
-                        Open in Job Tracker ↗
-                      </a>
-                    `
-                    : `
-                      <div class="row">
-                        <button class="btn" id="jt-save-wishlist" ${state.busy ? "disabled" : ""}>Save Wishlist</button>
-                        <button class="btn primary" id="jt-save-applied" ${state.busy ? "disabled" : ""}>Log Applied</button>
-                      </div>
-                    `
-                }
-              `
+        if (Array.isArray(match.matchedSkills) && match.matchedSkills.length > 0) {
+          matchSectionChildren.push(
+            el(
+              "div",
+              { className: "chips" },
+              match.matchedSkills
+                .slice(0, 6)
+                .map((s) => el("span", { className: "badge good", textContent: s }))
+            )
+          );
+        }
+
+        if (Array.isArray(match.missingKeywords) && match.missingKeywords.length > 0) {
+          matchSectionChildren.push(
+            el("div", {
+              className: "label",
+              style: { marginTop: "7px" },
+              textContent: "Mentioned in JD",
+            }),
+            el(
+              "div",
+              { className: "chips" },
+              match.missingKeywords
+                .slice(0, 5)
+                .map((k) => el("span", { className: "badge warn", textContent: `+ ${k}` }))
+            )
+          );
+        }
+
+        bodyChildren.push(el("div", {}, matchSectionChildren));
+      }
+
+      bodyChildren.push(
+        el("button", {
+          type: "button",
+          className: "btn primary",
+          id: "jt-autofill",
+          disabled: state.busy,
+          textContent: state.busy ? "Working…" : "Autofill Form + Attach Resume",
+          onClick: handleAutofill,
+        })
+      );
+
+      if (tracked?.tracked) {
+        const statusSelect = el(
+          "select",
+          { id: "jt-status-select", "aria-label": "Application status" },
+          STATUS_OPTIONS.map((st) =>
+            el("option", { value: st, selected: tracked.status === st, textContent: st })
+          )
+        );
+
+        bodyChildren.push(
+          el("div", { className: "row" }, [
+            statusSelect,
+            el("button", {
+              type: "button",
+              className: "btn",
+              id: "jt-update-status",
+              style: { flex: "0 0 auto" },
+              disabled: state.busy,
+              textContent: "Update",
+              onClick: () => handleUpdateStatus(statusSelect.value),
+            }),
+          ])
+        );
+
+        if (tracked.applicationId) {
+          const appHref = `${safeAppUrl}/applications/${encodeURIComponent(tracked.applicationId)}`;
+          bodyChildren.push(
+            el("a", {
+              className: "tracker-link",
+              href: appHref,
+              target: "_blank",
+              rel: "noopener noreferrer",
+              textContent: "Open in Job Tracker ↗",
+            })
+          );
+        }
+      } else {
+        bodyChildren.push(
+          el("div", { className: "row" }, [
+            el("button", {
+              type: "button",
+              className: "btn",
+              id: "jt-save-wishlist",
+              disabled: state.busy,
+              textContent: "Save Wishlist",
+              onClick: () => handleSave("WISHLIST"),
+            }),
+            el("button", {
+              type: "button",
+              className: "btn primary",
+              id: "jt-save-applied",
+              disabled: state.busy,
+              textContent: "Log Applied",
+              onClick: () => handleSave("APPLIED"),
+            }),
+          ])
+        );
+      }
+    }
+
+    if (state.statusMsg) {
+      const safeKind =
+        state.statusKind === "ok" || state.statusKind === "err" ? state.statusKind : "info";
+      bodyChildren.push(
+        el("div", {
+          className: `status-msg ${safeKind}`,
+          role: "status",
+          "aria-live": "polite",
+          textContent: state.statusMsg,
+        })
+      );
+    }
+
+    const card = el(
+      "div",
+      {
+        className: "card",
+        role: "region",
+        "aria-label": "Job Tracker Copilot",
+        onKeydown: (e) => {
+          if (e.key === "Escape") {
+            state.expanded = false;
+            render();
           }
+        },
+      },
+      [
+        el("div", { className: "card-head" }, [
+          el("span", { className: "brand" }, [
+            el("span", { className: "dot", "aria-hidden": "true" }),
+            "Job Tracker",
+          ]),
+          el("div", { className: "head-actions" }, [
+            el("button", {
+              type: "button",
+              className: "icon-btn",
+              id: "jt-collapse",
+              title: "Collapse",
+              "aria-label": "Collapse Job Tracker Copilot",
+              textContent: "−",
+              onClick: () => {
+                state.expanded = false;
+                render();
+              },
+            }),
+            el("button", {
+              type: "button",
+              className: "icon-btn",
+              id: "jt-dismiss",
+              title: "Hide on this tab",
+              "aria-label": "Hide Job Tracker Copilot on this tab",
+              textContent: "×",
+              onClick: () => {
+                state.dismissed = true;
+                teardown(false);
+                render();
+              },
+            }),
+          ]),
+        ]),
+        el("div", { className: "body" }, bodyChildren),
+      ]
+    );
 
-          ${
-            state.statusMsg
-              ? `<div class="status-msg ${state.statusKind}">${escapeHtml(state.statusMsg)}</div>`
-              : ""
-          }
-        </div>
-      </div>
-    `;
-
-    container.querySelector("#jt-collapse")?.addEventListener("click", () => {
-      state.expanded = false;
-      render();
-    });
-    container.querySelector("#jt-dismiss")?.addEventListener("click", () => {
-      state.dismissed = true;
-      render();
-    });
-    container.querySelector("#jt-autofill")?.addEventListener("click", handleAutofill);
-    container.querySelector("#jt-save-wishlist")?.addEventListener("click", () => handleSave("WISHLIST"));
-    container.querySelector("#jt-save-applied")?.addEventListener("click", () => handleSave("APPLIED"));
-    container.querySelector("#jt-update-status")?.addEventListener("click", handleUpdateStatus);
+    container.appendChild(card);
   }
 
   async function handleAutofill() {
@@ -410,10 +597,16 @@
     } else {
       const { filledFields, attachedResume, resumeFileName } = res.data || {};
       const parts = [];
-      if (filledFields > 0) parts.push(`Filled ${filledFields} field${filledFields === 1 ? "" : "s"}`);
-      if (attachedResume) parts.push(`attached ${resumeFileName || "resume"}`);
+      if (filledFields > 0) {
+        parts.push(`Filled ${filledFields} field${filledFields === 1 ? "" : "s"}`);
+      }
+      if (attachedResume) {
+        parts.push(`attached ${resumeFileName || "resume"}`);
+      }
       state.statusMsg =
-        parts.length > 0 ? `${parts.join(" & ")}.` : "No empty matching inputs found on this step.";
+        parts.length > 0
+          ? `${parts.join(" & ")}.`
+          : "No empty matching inputs found on this step.";
       state.statusKind = parts.length > 0 ? "ok" : "info";
     }
     render();
@@ -443,8 +636,9 @@
         applicationId: res.data.id,
         status: res.data.status,
       };
-      state.statusMsg =
-        status === "APPLIED"
+      state.statusMsg = res.data.alreadyExists
+        ? `Already tracked (${res.data.status}).`
+        : status === "APPLIED"
           ? "Logged Applied (7-day follow-up added in Radar)."
           : "Saved to Wishlist.";
       state.statusKind = "ok";
@@ -452,9 +646,7 @@
     render();
   }
 
-  async function handleUpdateStatus() {
-    const select = container.querySelector("#jt-status-select");
-    const nextStatus = select?.value;
+  async function handleUpdateStatus(nextStatus) {
     if (!nextStatus || !state.tracked?.applicationId) return;
 
     state.busy = true;
@@ -476,17 +668,34 @@
     render();
   }
 
-  async function refreshPageContext() {
-    if (state.dismissed) return;
-    const job = shared.extractJobFromPage();
-    const sig = `${job.url}::${job.company}::${job.role}`;
-    if (sig === state.lastSignature) return;
-    state.lastSignature = sig;
-    state.job = job;
-    state.statusMsg = "";
+  async function refreshPageContext(forceCheck = false) {
+    if (state.dismissed || state.invalidated) return;
+    if (document.hidden && !forceCheck) return;
 
-    if (!state.config) {
+    const job = shared.extractJobFromPage();
+    const identitySig = `${job.url}::${job.company}::${job.role}`;
+    const descBucket =
+      job.descriptionText && job.descriptionText.length > 0
+        ? Math.min(20, Math.ceil(job.descriptionText.length / 250))
+        : 0;
+    const contentSig = `${identitySig}::${job.salary || ""}::${descBucket}`;
+
+    if (!forceCheck && contentSig === state.lastContentSig) return;
+
+    const identityChanged = forceCheck || identitySig !== state.lastIdentitySig;
+    state.lastContentSig = contentSig;
+    state.lastIdentitySig = identitySig;
+    state.job = job;
+    if (identityChanged) {
+      state.statusMsg = "";
+      state.tracked = null;
+    }
+
+    const mySeq = ++refreshSeq;
+
+    if (!state.config || forceCheck) {
       const cfgRes = await sendMsg({ type: "JT_GET_CONFIG" });
+      if (mySeq !== refreshSeq) return;
       if (cfgRes.ok) state.config = cfgRes.config;
     }
 
@@ -496,30 +705,117 @@
     }
 
     if (state.config?.apiToken) {
-      if (!state.profileData) {
+      if (!state.profileData || forceCheck) {
         const profRes = await sendMsg({ type: "JT_GET_PROFILE" });
+        if (mySeq !== refreshSeq) return;
         if (profRes.ok) state.profileData = profRes.data;
       }
       if (state.profileData?.profile) {
         state.match = shared.scoreJobWithProfile(job, state.profileData.profile);
       }
-      const checkRes = await sendMsg({
-        type: "JT_CHECK_JOB",
-        url: job.url,
-        company: job.company,
-        role: job.role,
-      });
-      state.tracked = checkRes.ok ? checkRes.data : null;
+      if (identityChanged && (job.url || (job.company && job.role))) {
+        const checkRes = await sendMsg({
+          type: "JT_CHECK_JOB",
+          url: job.url,
+          company: job.company,
+          role: job.role,
+        });
+        if (mySeq !== refreshSeq) return;
+        state.tracked = checkRes.ok ? checkRes.data : null;
+      }
+    } else {
+      state.profileData = null;
+      state.match = null;
+      state.tracked = null;
     }
 
     render();
   }
 
-  document.documentElement.appendChild(host);
-  refreshPageContext();
+  function scheduleRefresh(delayMs = 400) {
+    if (state.dismissed || state.invalidated || document.hidden) return;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      refreshPageContext(false);
+    }, delayMs);
+  }
 
-  // Watch LinkedIn/Indeed split-pane clicks & SPA route changes.
-  setInterval(() => {
-    refreshPageContext();
-  }, 1400);
+  function startObserver() {
+    if (observer || state.dismissed || state.invalidated) return;
+    const target = document.body || document.documentElement;
+    if (!target) return;
+    observer = new MutationObserver((mutations) => {
+      if (document.hidden) return;
+      // Ignore mutations inside our own host element
+      for (const m of mutations) {
+        if (m.target === host || host.contains(m.target)) continue;
+        scheduleRefresh(window.location.href !== state.lastUrl ? 180 : 450);
+        state.lastUrl = window.location.href;
+        return;
+      }
+    });
+    observer.observe(target, { childList: true, subtree: true });
+  }
+
+  function stopObserver() {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+  }
+
+  function onNavEvent() {
+    state.lastUrl = window.location.href;
+    scheduleRefresh(200);
+  }
+
+  function onVisibilityChange() {
+    if (document.hidden) {
+      stopObserver();
+    } else if (!state.dismissed && !state.invalidated) {
+      startObserver();
+      scheduleRefresh(150);
+    }
+  }
+
+  function onStorageChanged(changes, area) {
+    if (area !== "local" || state.dismissed || state.invalidated) return;
+    if (changes.copilotEnabled || changes.apiToken || changes.appUrl) {
+      state.config = null;
+      if (changes.apiToken || changes.appUrl) {
+        state.profileData = null;
+      }
+      refreshPageContext(true);
+    }
+  }
+
+  function teardown(invalidated) {
+    if (invalidated) state.invalidated = true;
+    stopObserver();
+    window.removeEventListener("popstate", onNavEvent);
+    window.removeEventListener("hashchange", onNavEvent);
+    document.removeEventListener("visibilitychange", onVisibilityChange);
+    if (chrome.storage?.onChanged) {
+      chrome.storage.onChanged.removeListener(onStorageChanged);
+    }
+  }
+
+  document.documentElement.appendChild(host);
+  window.addEventListener("popstate", onNavEvent);
+  window.addEventListener("hashchange", onNavEvent);
+  document.addEventListener("visibilitychange", onVisibilityChange);
+  window.addEventListener("pagehide", () => teardown(false), { once: true });
+  if (chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener(onStorageChanged);
+  }
+
+  if (!document.hidden) {
+    startObserver();
+  }
+  refreshPageContext(true);
 })();

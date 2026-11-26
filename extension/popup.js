@@ -6,6 +6,7 @@ const els = {
   settingsPanel: document.getElementById("settingsPanel"),
   appUrl: document.getElementById("appUrl"),
   apiToken: document.getElementById("apiToken"),
+  toggleTokenVisibility: document.getElementById("toggleTokenVisibility"),
   copilotEnabled: document.getElementById("copilotEnabled"),
   autoAttachResume: document.getElementById("autoAttachResume"),
   workAuth: document.getElementById("workAuth"),
@@ -52,10 +53,12 @@ let currentAppUrl = DEFAULT_APP_URL;
 let trackedApplicationId = null;
 let extractedJob = null;
 let cachedProfilePayload = null;
+let isHttpTab = false;
 
 function setStatus(message, kind = "info") {
+  const safeKind = kind === "ok" || kind === "err" ? kind : "info";
   els.statusBox.textContent = message;
-  els.statusBox.className = `status ${kind}`;
+  els.statusBox.className = `status ${safeKind}`;
 }
 
 function clearStatus() {
@@ -63,23 +66,45 @@ function clearStatus() {
   els.statusBox.textContent = "";
 }
 
-function cleanBaseUrl(raw) {
-  return (raw || DEFAULT_APP_URL).trim().replace(/\/+$/, "");
+function validateAppUrl(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return { ok: true, url: DEFAULT_APP_URL };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { ok: false, error: "App URL must start with https:// or http://." };
+    }
+    return {
+      ok: true,
+      url: `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, ""),
+    };
+  } catch {
+    return { ok: false, error: "Enter a valid App URL (e.g. https://job-tracker-kappa-orpin.vercel.app)." };
+  }
+}
+
+function setSettingsOpen(open) {
+  els.settingsPanel.classList.toggle("hidden", !open);
+  els.toggleSettings.setAttribute("aria-expanded", String(open));
 }
 
 function sendBg(payload) {
   return new Promise((resolve, reject) => {
-    chrome.runtime.sendMessage(payload, (res) => {
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-        return;
-      }
-      if (!res?.ok) {
-        reject(new Error(res?.error || "Extension request failed."));
-        return;
-      }
-      resolve(res);
-    });
+    try {
+      chrome.runtime.sendMessage(payload, (res) => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        if (!res?.ok) {
+          reject(new Error(res?.error || "Extension request failed."));
+          return;
+        }
+        resolve(res);
+      });
+    } catch (err) {
+      reject(new Error(err?.message || "Extension background worker unavailable."));
+    }
   });
 }
 
@@ -96,7 +121,7 @@ function setTrackedState(appId, status, existingNotes) {
     els.unsavedActions.classList.add("hidden");
     els.trackedActions.classList.remove("hidden");
     els.trackedStatusSelect.value = status || "WISHLIST";
-    els.openTrackedLink.href = `${currentAppUrl}/applications/${appId}`;
+    els.openTrackedLink.href = `${currentAppUrl}/applications/${encodeURIComponent(appId)}`;
     if (typeof existingNotes === "string" && existingNotes && !els.notes.value.trim()) {
       els.notes.value = existingNotes;
     }
@@ -129,7 +154,7 @@ function renderMatchPreview(job, profile) {
         ? "pill warn"
         : "pill neutral";
 
-  els.matchedSkillsWrap.innerHTML = "";
+  els.matchedSkillsWrap.replaceChildren();
   if (result.matchedSkills.length > 0) {
     for (const skill of result.matchedSkills.slice(0, 8)) {
       const span = document.createElement("span");
@@ -145,7 +170,7 @@ function renderMatchPreview(job, profile) {
     els.matchedSkillsWrap.appendChild(empty);
   }
 
-  els.missingKeywordsWrap.innerHTML = "";
+  els.missingKeywordsWrap.replaceChildren();
   if (result.missingKeywords.length > 0) {
     els.missingKeywordsSection.classList.remove("hidden");
     for (const kw of result.missingKeywords.slice(0, 6)) {
@@ -160,13 +185,14 @@ function renderMatchPreview(job, profile) {
 }
 
 function renderQuickCopy(profileData, extraAnswers) {
-  els.copyList.innerHTML = "";
+  els.copyList.replaceChildren();
   const profile = profileData?.profile;
   if (!profile) {
     const msg = document.createElement("div");
     msg.className = "card";
     msg.style.color = "var(--fg-muted)";
-    msg.textContent = "Connect your API token in Settings to load Quick Copy fields from your Profile.";
+    msg.textContent =
+      "Connect your API token in Settings to load Quick Copy fields from your Profile.";
     els.copyList.appendChild(msg);
     return;
   }
@@ -219,6 +245,7 @@ function renderQuickCopy(profileData, extraAnswers) {
     btn.type = "button";
     btn.className = "copy-btn";
     btn.textContent = "Copy";
+    btn.setAttribute("aria-label", `Copy ${item.label}`);
     btn.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(item.value);
@@ -242,22 +269,60 @@ function renderProfileHeader(data) {
   const stats = data.stats;
   if (stats) {
     els.statsStrip.classList.remove("hidden");
-    els.statsText.innerHTML = `<strong>${stats.total}</strong> tracked · <strong>${stats.applied}</strong> applied · <strong>${stats.interview}</strong> interview`;
+    const makeStrong = (n) => {
+      const s = document.createElement("strong");
+      s.textContent = String(Number(n) || 0);
+      return s;
+    };
+    els.statsText.replaceChildren(
+      makeStrong(stats.total),
+      document.createTextNode(" tracked · "),
+      makeStrong(stats.applied),
+      document.createTextNode(" applied · "),
+      makeStrong(stats.interview),
+      document.createTextNode(" interview")
+    );
   }
   if (data.resume?.fileName) {
     els.resumeBadge.textContent = data.resume.fileName;
-    els.resumeBadge.className = "pill";
-    els.resumeBadge.classList.remove("hidden");
+    els.resumeBadge.title = data.resume.fileName;
+    els.resumeBadge.className = "pill resume-badge";
     els.autofillBtn.textContent = "Autofill Form + Attach Resume";
   } else {
     els.resumeBadge.textContent = "No resume";
-    els.resumeBadge.className = "pill neutral";
-    els.resumeBadge.classList.remove("hidden");
+    els.resumeBadge.title = "Upload a resume in Job Tracker → Settings → Resume";
+    els.resumeBadge.className = "pill neutral resume-badge";
     els.autofillBtn.textContent = "Autofill Form from Profile";
   }
 }
 
-async function loadConnectedData(extraAnswers) {
+async function checkTrackedJob() {
+  const url = els.jobUrl.value.trim();
+  const company = els.company.value.trim();
+  const role = els.role.value.trim();
+  if (!url && !(company && role)) return;
+  try {
+    const checkRes = await sendBg({
+      type: "JT_CHECK_JOB",
+      url,
+      company,
+      role,
+    });
+    if (checkRes.data?.tracked) {
+      setTrackedState(
+        checkRes.data.applicationId,
+        checkRes.data.status,
+        checkRes.data.notes
+      );
+    } else {
+      setTrackedState(null);
+    }
+  } catch {
+    // Keep current UI state on passive check error
+  }
+}
+
+async function loadConnectedData(extraAnswers, showAuthErrors = false) {
   try {
     const { data } = await sendBg({ type: "JT_GET_PROFILE" });
     cachedProfilePayload = data;
@@ -266,107 +331,144 @@ async function loadConnectedData(extraAnswers) {
     if (extractedJob) {
       renderMatchPreview(extractedJob, data.profile);
     }
-  } catch {
+  } catch (err) {
     renderQuickCopy(null, extraAnswers);
+    if (showAuthErrors && err?.message) {
+      setStatus(err.message, "err");
+      if (/invalid|expired|missing api token/i.test(err.message)) {
+        setSettingsOpen(true);
+      }
+    }
   }
+}
+
+function selectTab(which) {
+  const isJob = which === "job";
+  els.tabJobBtn.classList.toggle("active", isJob);
+  els.tabJobBtn.setAttribute("aria-selected", String(isJob));
+  els.tabJobBtn.tabIndex = isJob ? 0 : -1;
+
+  els.tabCopyBtn.classList.toggle("active", !isJob);
+  els.tabCopyBtn.setAttribute("aria-selected", String(!isJob));
+  els.tabCopyBtn.tabIndex = isJob ? -1 : 0;
+
+  els.jobTab.classList.toggle("hidden", !isJob);
+  els.copyTab.classList.toggle("hidden", isJob);
 }
 
 async function init() {
-  const { config } = await sendBg({ type: "JT_GET_CONFIG" });
-  currentAppUrl = config.appUrl;
-  els.openDashboardLink.href = `${currentAppUrl}/applications`;
+  try {
+    const { config } = await sendBg({ type: "JT_GET_CONFIG" });
+    currentAppUrl = config.appUrl;
+    els.openDashboardLink.href = `${currentAppUrl}/applications`;
 
-  els.appUrl.value = config.appUrl;
-  els.apiToken.value = config.apiToken;
-  els.copilotEnabled.checked = config.copilotEnabled !== false;
-  els.autoAttachResume.checked = config.autoAttachResume !== false;
+    els.appUrl.value = config.appUrl;
+    els.apiToken.value = config.apiToken;
+    els.copilotEnabled.checked = config.copilotEnabled !== false;
+    els.autoAttachResume.checked = config.autoAttachResume !== false;
 
-  const extra = config.extraAnswers || {};
-  els.workAuth.value = extra.workAuth || "";
-  els.sponsorship.value = extra.sponsorship || "";
-  els.yearsExperience.value = extra.yearsExperience || "";
-  els.desiredSalary.value = extra.desiredSalary || "";
-  els.portfolioUrl.value = extra.portfolioUrl || "";
+    const extra = config.extraAnswers || {};
+    els.workAuth.value = extra.workAuth || "";
+    els.sponsorship.value = extra.sponsorship || "";
+    els.yearsExperience.value = extra.yearsExperience || "";
+    els.desiredSalary.value = extra.desiredSalary || "";
+    els.portfolioUrl.value = extra.portfolioUrl || "";
 
-  if (!config.apiToken) {
-    els.settingsPanel.classList.remove("hidden");
-  }
-
-  const tab = await getActiveTab();
-  if (tab?.id && tab.url && /^https?:\/\//i.test(tab.url)) {
-    els.jobUrl.value = tab.url;
-    try {
-      const [{ result }] = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: globalThis.JobTrackerShared.extractJobFromPage,
-      });
-      if (result) {
-        extractedJob = result;
-        els.company.value = result.company || "";
-        els.role.value = result.role || "";
-        els.jobUrl.value = result.url || tab.url;
-        if (result.salary && !els.notes.value.trim()) {
-          els.notes.value = `Salary: ${result.salary}`;
-        }
-      }
-    } catch {
-      // Restricted browser page (chrome://, Web Store, etc.)
+    if (!config.apiToken) {
+      setSettingsOpen(true);
     }
 
-    if (config.apiToken) {
-      await Promise.all([
-        loadConnectedData(extra),
-        (async () => {
-          try {
-            const checkRes = await sendBg({
-              type: "JT_CHECK_JOB",
-              url: els.jobUrl.value,
-              company: els.company.value,
-              role: els.role.value,
-            });
-            if (checkRes.data?.tracked) {
-              setTrackedState(
-                checkRes.data.applicationId,
-                checkRes.data.status,
-                checkRes.data.notes
-              );
-            }
-          } catch {
-            // Silent check on open
+    const tab = await getActiveTab();
+    isHttpTab = Boolean(tab?.id && tab.url && /^https?:\/\//i.test(tab.url));
+    if (isHttpTab) {
+      els.jobUrl.value = tab.url;
+      try {
+        const [{ result }] = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: globalThis.JobTrackerShared.extractJobFromPage,
+        });
+        if (result) {
+          extractedJob = result;
+          els.company.value = result.company || "";
+          els.role.value = result.role || "";
+          els.jobUrl.value = result.url || tab.url;
+          if (result.salary && !els.notes.value.trim()) {
+            els.notes.value = `Salary: ${result.salary}`;
           }
-        })(),
-      ]);
+        }
+      } catch {
+        // Restricted browser page (chrome://, Web Store, etc.)
+      }
+
+      if (config.apiToken) {
+        await Promise.all([
+          loadConnectedData(extra, true),
+          checkTrackedJob(),
+        ]);
+      } else {
+        renderQuickCopy(null, extra);
+      }
+    } else {
+      els.autofillBtn.disabled = true;
+      els.autofillBtn.title = "Open a job application web page to autofill";
+      if (config.apiToken) {
+        await loadConnectedData(extra, true);
+      } else {
+        renderQuickCopy(null, extra);
+      }
     }
-  } else if (config.apiToken) {
-    await loadConnectedData(extra);
+  } catch (err) {
+    setStatus(err?.message || "Failed to initialize extension popup.", "err");
   }
 }
 
-els.tabJobBtn.addEventListener("click", () => {
-  els.tabJobBtn.classList.add("active");
-  els.tabJobBtn.setAttribute("aria-selected", "true");
-  els.tabCopyBtn.classList.remove("active");
-  els.tabCopyBtn.setAttribute("aria-selected", "false");
-  els.jobTab.classList.remove("hidden");
-  els.copyTab.classList.add("hidden");
-});
+els.tabJobBtn.addEventListener("click", () => selectTab("job"));
+els.tabCopyBtn.addEventListener("click", () => selectTab("copy"));
 
-els.tabCopyBtn.addEventListener("click", () => {
-  els.tabCopyBtn.classList.add("active");
-  els.tabCopyBtn.setAttribute("aria-selected", "true");
-  els.tabJobBtn.classList.remove("active");
-  els.tabJobBtn.setAttribute("aria-selected", "false");
-  els.copyTab.classList.remove("hidden");
-  els.jobTab.classList.add("hidden");
-});
+for (const tabBtn of [els.tabJobBtn, els.tabCopyBtn]) {
+  tabBtn.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      const next = tabBtn === els.tabJobBtn ? "copy" : "job";
+      selectTab(next);
+      (next === "job" ? els.tabJobBtn : els.tabCopyBtn).focus();
+    }
+  });
+}
 
 els.toggleSettings.addEventListener("click", () => {
-  els.settingsPanel.classList.toggle("hidden");
+  const willOpen = els.settingsPanel.classList.contains("hidden");
+  setSettingsOpen(willOpen);
+});
+
+els.toggleTokenVisibility.addEventListener("click", () => {
+  const isPassword = els.apiToken.type === "password";
+  els.apiToken.type = isPassword ? "text" : "password";
+  els.toggleTokenVisibility.textContent = isPassword ? "Hide" : "Show";
+  els.toggleTokenVisibility.setAttribute(
+    "aria-label",
+    isPassword ? "Hide API token" : "Show API token"
+  );
+  els.toggleTokenVisibility.setAttribute("aria-pressed", String(isPassword));
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !els.settingsPanel.classList.contains("hidden")) {
+    setSettingsOpen(false);
+    els.toggleSettings.focus();
+  }
 });
 
 els.saveSettings.addEventListener("click", async () => {
   clearStatus();
-  const appUrl = cleanBaseUrl(els.appUrl.value);
+  const validated = validateAppUrl(els.appUrl.value);
+  if (!validated.ok) {
+    setStatus(validated.error, "err");
+    els.appUrl.focus();
+    return;
+  }
+
+  const appUrl = validated.url;
   const apiToken = els.apiToken.value.trim();
   const copilotEnabled = els.copilotEnabled.checked;
   const autoAttachResume = els.autoAttachResume.checked;
@@ -378,30 +480,37 @@ els.saveSettings.addEventListener("click", async () => {
     portfolioUrl: els.portfolioUrl.value.trim(),
   };
 
-  await chrome.storage.local.set({
-    appUrl,
-    apiToken,
-    copilotEnabled,
-    autoAttachResume,
-    extraAnswers,
-  });
-  currentAppUrl = appUrl;
-  els.openDashboardLink.href = `${currentAppUrl}/applications`;
-
+  els.saveSettings.disabled = true;
+  els.saveSettings.textContent = "Connecting…";
   try {
+    await chrome.storage.local.set({
+      appUrl,
+      apiToken,
+      copilotEnabled,
+      autoAttachResume,
+      extraAnswers,
+    });
+    currentAppUrl = appUrl;
+    els.appUrl.value = appUrl;
+    els.openDashboardLink.href = `${currentAppUrl}/applications`;
+
     await sendBg({ type: "JT_CLEAR_CACHE" });
     const { data } = await sendBg({ type: "JT_GET_PROFILE", force: true });
     cachedProfilePayload = data;
     renderProfileHeader(data);
     renderQuickCopy(data, extraAnswers);
     if (extractedJob) renderMatchPreview(extractedJob, data.profile);
-    els.settingsPanel.classList.add("hidden");
+    if (isHttpTab) await checkTrackedJob();
+    setSettingsOpen(false);
     setStatus(
       `Connected as ${data.profile.fullName || data.profile.email || "your account"}.`,
       "ok"
     );
   } catch (err) {
     setStatus(err.message, "err");
+  } finally {
+    els.saveSettings.disabled = false;
+    els.saveSettings.textContent = "Save & Connect";
   }
 });
 
@@ -410,7 +519,9 @@ els.autofillBtn.addEventListener("click", async () => {
   setStatus("Filling fields across page & embedded iframes…", "info");
   try {
     const tab = await getActiveTab();
-    if (!tab?.id) throw new Error("No active tab found.");
+    if (!tab?.id || !tab.url || !/^https?:\/\//i.test(tab.url)) {
+      throw new Error("Open a job application web page first.");
+    }
     const { data } = await sendBg({ type: "JT_AUTOFILL_TAB", tabId: tab.id });
     const parts = [];
     if (data.filledFields > 0) {
@@ -429,7 +540,7 @@ els.autofillBtn.addEventListener("click", async () => {
   } catch (err) {
     setStatus(err.message, "err");
   } finally {
-    els.autofillBtn.disabled = false;
+    els.autofillBtn.disabled = !isHttpTab;
   }
 });
 
@@ -457,13 +568,14 @@ async function saveCurrentJob(status) {
     setTrackedState(data.id, data.status, notes);
     setStatus(
       data.alreadyExists
-        ? "Already saved in your Job Tracker."
+        ? `Already saved in your Job Tracker (${data.status}).`
         : status === "APPLIED"
           ? "Logged Applied (7-day follow-up scheduled in Radar)."
           : "Saved to Wishlist.",
       "ok"
     );
-    await loadConnectedData((await sendBg({ type: "JT_GET_CONFIG" })).config.extraAnswers);
+    const { config } = await sendBg({ type: "JT_GET_CONFIG" });
+    await loadConnectedData(config.extraAnswers);
   } catch (err) {
     setStatus(err.message, "err");
   } finally {
@@ -490,7 +602,8 @@ els.updateTrackedBtn.addEventListener("click", async () => {
     setTrackedState(data.id, data.status, data.notes);
     setStatus(`Updated to ${data.status}.`, "ok");
     if (cachedProfilePayload) {
-      await loadConnectedData((await sendBg({ type: "JT_GET_CONFIG" })).config.extraAnswers);
+      const { config } = await sendBg({ type: "JT_GET_CONFIG" });
+      await loadConnectedData(config.extraAnswers);
     }
   } catch (err) {
     setStatus(err.message, "err");

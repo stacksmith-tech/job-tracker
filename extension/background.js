@@ -1,10 +1,36 @@
 const DEFAULT_APP_URL = "https://job-tracker-kappa-orpin.vercel.app";
+const FETCH_TIMEOUT_MS = 15_000;
 
 const profileCache = { data: null, fetchedAt: 0, token: "", appUrl: "" };
 const resumeCache = { data: null, fetchedAt: 0, token: "", appUrl: "" };
 
+function clearCaches() {
+  profileCache.data = null;
+  profileCache.fetchedAt = 0;
+  resumeCache.data = null;
+  resumeCache.fetchedAt = 0;
+}
+
+if (chrome.storage?.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local") return;
+    if (changes.appUrl || changes.apiToken || changes.autoAttachResume) {
+      clearCaches();
+    }
+  });
+}
+
 function cleanBaseUrl(raw) {
-  return (raw || DEFAULT_APP_URL).trim().replace(/\/+$/, "");
+  const candidate = String(raw || DEFAULT_APP_URL).trim().replace(/\/+$/, "");
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+    }
+  } catch {
+    // Fall back to default
+  }
+  return DEFAULT_APP_URL;
 }
 
 async function getConfig() {
@@ -24,13 +50,31 @@ async function getConfig() {
   };
 }
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("Request timed out. Check your connection or App URL in Settings.");
+    }
+    throw new Error("Could not reach Job Tracker. Check your connection or App URL in Settings.");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function apiFetchJson(path, options = {}) {
   const { appUrl, apiToken } = await getConfig();
   if (!apiToken) {
     throw new Error("Add your API token in Settings first (Profile → Chrome Extension).");
   }
 
-  const res = await fetch(`${appUrl}${path}`, {
+  const res = await fetchWithTimeout(`${appUrl}${path}`, {
     ...options,
     headers: {
       Authorization: `Bearer ${apiToken}`,
@@ -41,6 +85,9 @@ async function apiFetchJson(path, options = {}) {
 
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401) {
+      throw new Error(payload.error || "Invalid or expired API token. Update it in Settings.");
+    }
     throw new Error(payload.error || `Request failed (${res.status})`);
   }
   return payload;
@@ -69,12 +116,32 @@ async function getProfileCached(forceRefresh = false) {
 
 function arrayBufferToBase64(buffer) {
   const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
+  const chunkSize = 0x4000;
   let binary = "";
   for (let i = 0; i < bytes.length; i += chunkSize) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
   return btoa(binary);
+}
+
+function parseResumeFilename(res) {
+  const headerName = (res.headers.get("x-resume-filename") || "").trim();
+  if (headerName) return headerName;
+
+  const disp = res.headers.get("content-disposition") || "";
+  const utf8Match = disp.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      // Fall through to standard filename match
+    }
+  }
+  const quotedMatch = disp.match(/filename\s*=\s*"([^"]+)"/i);
+  if (quotedMatch) return quotedMatch[1].trim();
+  const bareMatch = disp.match(/filename\s*=\s*([^;\s]+)/i);
+  if (bareMatch) return bareMatch[1].trim();
+  return "resume.pdf";
 }
 
 async function getResumeCached() {
@@ -88,20 +155,31 @@ async function getResumeCached() {
     Date.now() - resumeCache.fetchedAt < 300_000;
   if (fresh) return resumeCache.data;
 
-  const res = await fetch(`${appUrl}/api/extension/resume`, {
-    headers: { Authorization: `Bearer ${apiToken}` },
-  });
+  let res;
+  try {
+    res = await fetchWithTimeout(
+      `${appUrl}/api/extension/resume`,
+      { headers: { Authorization: `Bearer ${apiToken}` } },
+      20_000
+    );
+  } catch {
+    return null;
+  }
   if (!res.ok) {
     return null;
   }
 
-  const buffer = await res.arrayBuffer();
-  const mimeType = res.headers.get("content-type") || "application/pdf";
-  const headerName = res.headers.get("x-resume-filename");
-  const disp = res.headers.get("content-disposition") || "";
-  const dispMatch = disp.match(/filename="([^"]+)"/i);
-  const fileName = headerName || (dispMatch ? dispMatch[1] : "resume.pdf");
+  const mimeType = (res.headers.get("content-type") || "application/pdf").split(";")[0].trim();
+  if (mimeType.toLowerCase().includes("text/html")) {
+    return null;
+  }
 
+  const buffer = await res.arrayBuffer();
+  if (!buffer || buffer.byteLength === 0) {
+    return null;
+  }
+
+  const fileName = parseResumeFilename(res);
   const payload = {
     base64: arrayBufferToBase64(buffer),
     fileName,
@@ -115,7 +193,11 @@ async function getResumeCached() {
 }
 
 // Completely self-contained function injected into all frames of the active tab.
+// IMPORTANT: Do not reference outer-scope variables or helpers inside this function.
 function injectedAutofillFrame(profile, extraAnswers, resumePayload) {
+  const prof = profile || {};
+  const extra = extraAnswers || {};
+
   const US_STATES = {
     AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
     CO: "Colorado", CT: "Connecticut", DE: "Delaware", FL: "Florida", GA: "Georgia",
@@ -130,12 +212,73 @@ function injectedAutofillFrame(profile, extraAnswers, resumePayload) {
     DC: "District of Columbia",
   };
 
-  function highlightEl(el) {
+  function queryAllDeep(selector, root = document) {
+    const results = [];
+    const seenRoots = new Set();
+    const stack = [root];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (!current || seenRoots.has(current)) continue;
+      seenRoots.add(current);
+      try {
+        results.push(...current.querySelectorAll(selector));
+      } catch {
+        // Ignore unsupported selectors in detached roots
+      }
+      let allNodes = [];
+      try {
+        allNodes = current.querySelectorAll("*");
+      } catch {
+        allNodes = [];
+      }
+      for (const node of allNodes) {
+        if (node.shadowRoot && !seenRoots.has(node.shadowRoot)) {
+          stack.push(node.shadowRoot);
+        }
+      }
+    }
+    return results;
+  }
+
+  function isVisible(el) {
+    if (!el || !el.isConnected) return false;
     try {
-      const prev = el.style.boxShadow;
-      el.style.boxShadow = "0 0 0 2px #10b981";
+      const style = window.getComputedStyle(el);
+      if (
+        style.display === "none" ||
+        style.visibility === "hidden" ||
+        parseFloat(style.opacity || "1") === 0
+      ) {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    } catch {
+      return el.offsetParent !== null;
+    }
+  }
+
+  function findHighlightTarget(el) {
+    let curr = el;
+    for (let depth = 0; depth < 4 && curr; depth += 1) {
+      if (isVisible(curr)) return curr;
+      curr = curr.parentElement;
+    }
+    return el;
+  }
+
+  function highlightEl(el) {
+    const target = findHighlightTarget(el);
+    if (!target || !target.style) return;
+    try {
+      const prev = target.style.boxShadow;
+      target.style.boxShadow = "0 0 0 2px #10b981";
       setTimeout(() => {
-        el.style.boxShadow = prev;
+        try {
+          target.style.boxShadow = prev;
+        } catch {
+          // Ignore detached element
+        }
       }, 1600);
     } catch {
       // Ignore styling errors
@@ -143,38 +286,128 @@ function injectedAutofillFrame(profile, extraAnswers, resumePayload) {
   }
 
   function setNativeValue(el, value) {
+    const strVal = String(value);
+    const isSelect = el.tagName === "SELECT";
     const proto =
       el.tagName === "TEXTAREA"
         ? window.HTMLTextAreaElement.prototype
-        : el.tagName === "SELECT"
+        : isSelect
           ? window.HTMLSelectElement.prototype
           : window.HTMLInputElement.prototype;
+
+    try {
+      if (typeof el.focus === "function") {
+        el.focus({ preventScroll: true });
+      }
+    } catch {
+      // Ignore focus errors in cross-origin/hidden states
+    }
+
+    const prevVal = el.value;
     const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
     if (setter) {
-      setter.call(el, value);
+      setter.call(el, strVal);
     } else {
-      el.value = value;
+      el.value = strVal;
     }
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-    el.dispatchEvent(new Event("blur", { bubbles: true }));
+
+    // Help React 16-19 controlled inputs notice programmatic changes
+    try {
+      const tracker = el._valueTracker;
+      if (tracker && typeof tracker.setValue === "function") {
+        tracker.setValue(prevVal === strVal ? "" : prevVal);
+      }
+    } catch {
+      // Ignore non-React inputs
+    }
+
+    if (!isSelect && typeof window.InputEvent === "function") {
+      try {
+        el.dispatchEvent(
+          new InputEvent("input", {
+            bubbles: true,
+            composed: true,
+            inputType: "insertText",
+            data: strVal,
+          })
+        );
+      } catch {
+        el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      }
+    } else {
+      el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    }
+    el.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event("blur", { bubbles: true, composed: true }));
     highlightEl(el);
   }
 
+  function getTextByIds(root, idList) {
+    if (!idList) return "";
+    return idList
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((refId) => {
+        try {
+          const inRoot =
+            root && typeof root.getElementById === "function"
+              ? root.getElementById(refId)
+              : root?.querySelector?.(`#${CSS.escape(refId)}`);
+          const found = inRoot || document.getElementById(refId);
+          return found?.textContent || "";
+        } catch {
+          return "";
+        }
+      })
+      .join(" ");
+  }
+
+  function getDirectLabelText(el) {
+    const root = el.getRootNode ? el.getRootNode() : document;
+    const parts = [];
+    try {
+      if (el.labels && el.labels.length > 0) {
+        for (const lbl of el.labels) {
+          if (lbl?.textContent) parts.push(lbl.textContent);
+        }
+      }
+    } catch {
+      // Ignore
+    }
+    if (parts.length === 0 && el.id) {
+      try {
+        const sel = `label[for="${CSS.escape(el.id)}"]`;
+        const lbl =
+          (root && typeof root.querySelector === "function" ? root.querySelector(sel) : null) ||
+          document.querySelector(sel);
+        if (lbl?.textContent) parts.push(lbl.textContent);
+      } catch {
+        // Ignore
+      }
+    }
+    const wrapping = el.closest?.("label");
+    if (wrapping?.textContent) parts.push(wrapping.textContent);
+    return parts.join(" ");
+  }
+
+  function getContainerLabelText(el) {
+    const wrapper = el.closest?.(
+      '[data-automation-id*="formField"], .application-question, [class*="fieldEntry"], [class*="form-field"], [class*="FormField"]'
+    );
+    if (!wrapper) return "";
+    const controls = wrapper.querySelectorAll("input:not([type='hidden']), textarea, select");
+    if (controls.length > 1) return "";
+    const lbl = wrapper.querySelector("label, legend, [class*='label']");
+    return lbl?.textContent?.slice(0, 160) || "";
+  }
+
   function fieldSignal(el) {
-    const id = el.id || "";
-    const labelText = id
-      ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent || ""
-      : "";
-    const wrappingLabel = el.closest("label")?.textContent || "";
-    const ariaLab = el.getAttribute("aria-labelledby");
-    const labelledByText = ariaLab
-      ? ariaLab
-          .split(/\s+/)
-          .map((refId) => document.getElementById(refId)?.textContent || "")
-          .join(" ")
-      : "";
-    const fieldsetLegend = el.closest("fieldset")?.querySelector("legend")?.textContent || "";
+    const root = el.getRootNode ? el.getRootNode() : document;
+    const labelText = getDirectLabelText(el);
+    const labelledByText = getTextByIds(root, el.getAttribute("aria-labelledby"));
+    const fieldsetLegend = el.closest?.("fieldset")?.querySelector("legend")?.textContent || "";
+    const containerLabel = labelText || labelledByText ? "" : getContainerLabelText(el);
+
     return [
       el.name,
       el.id,
@@ -182,104 +415,213 @@ function injectedAutofillFrame(profile, extraAnswers, resumePayload) {
       el.getAttribute("aria-label"),
       el.getAttribute("autocomplete"),
       el.getAttribute("data-automation-id"),
+      el.getAttribute("data-testid"),
       labelText,
-      wrappingLabel,
       labelledByText,
       fieldsetLegend,
+      containerLabel,
     ]
       .filter(Boolean)
       .join(" ")
+      .replace(/\s+/g, " ")
+      .trim()
       .toLowerCase();
   }
 
-  const extra = extraAnswers || {};
-  const portfolioOrGithub = extra.portfolioUrl || profile.githubUrl || "";
+  function inferCountryCandidates() {
+    const stateUpper = String(prof.state || "").trim().toUpperCase();
+    const loc = `${prof.location || ""} ${prof.state || ""}`.toLowerCase();
+    if (
+      US_STATES[stateUpper] ||
+      Object.values(US_STATES).some((name) => loc.includes(name.toLowerCase())) ||
+      /\b(united states|usa|u\.s\.a\.|u\.s\.)\b/.test(loc)
+    ) {
+      return ["United States", "United States of America", "USA", "US"];
+    }
+    if (/\b(united kingdom|uk|england|scotland|wales|london)\b/.test(loc)) {
+      return ["United Kingdom", "Great Britain", "UK", "GB"];
+    }
+    if (/\b(canada|ontario|quebec|british columbia|alberta|toronto|vancouver|montreal)\b/.test(loc)) {
+      return ["Canada", "CA"];
+    }
+    if (/\b(australia|sydney|melbourne)\b/.test(loc)) {
+      return ["Australia", "AU"];
+    }
+    if (/\b(germany|berlin|munich)\b/.test(loc)) {
+      return ["Germany", "DE"];
+    }
+    if (/\b(india|bangalore|bengaluru|mumbai|hyderabad|delhi)\b/.test(loc)) {
+      return ["India", "IN"];
+    }
+    return [];
+  }
+
+  function sanitizeForInputType(inputEl, rawVal) {
+    const str = String(rawVal || "").trim();
+    if (!str) return "";
+    const type = (inputEl.type || "text").toLowerCase();
+    if (type === "number") {
+      const numMatch = str.replace(/,/g, "").match(/\d+(?:\.\d+)?/);
+      return numMatch ? numMatch[0] : "";
+    }
+    return str;
+  }
+
+  const portfolioOrGithub = extra.portfolioUrl || prof.githubUrl || "";
 
   const textRules = [
-    { match: /first.?name|given.?name|\bfname\b/, value: profile.firstName },
-    { match: /last.?name|family.?name|surname|\blname\b/, value: profile.lastName },
-    { match: /full.?name|your.?name|^name$|\bname\b/, value: profile.fullName },
-    { match: /e-?mail/, value: profile.email },
-    { match: /phone|mobile|tel/, value: profile.phone },
-    { match: /linkedin/, value: profile.linkedinUrl },
-    { match: /github/, value: profile.githubUrl },
-    { match: /portfolio|website|personal.?url|blog/, value: portfolioOrGithub },
-    { match: /\bcity\b/, value: profile.city || profile.location },
-    { match: /\bstate\b|province|region/, value: profile.state },
-    { match: /location|address/, value: profile.location },
-    { match: /headline|current.?title|job.?title/, value: profile.headline },
-    { match: /years?.?(of)?.?exp|experience.?years/, value: extra.yearsExperience },
-    { match: /salary|compensation|desired.?pay/, value: extra.desiredSalary },
-    { match: /summary|about.?you|cover.?note|additional.?info/, value: profile.summary },
+    { match: /first.?name|given.?name|\bfname\b/, value: prof.firstName, allowTextarea: false },
+    { match: /last.?name|family.?name|surname|\blname\b/, value: prof.lastName, allowTextarea: false },
+    {
+      match: /full.?name|your.?name|legal.?name|candidate.?name|applicant.?name|^name$/,
+      value: prof.fullName,
+      allowTextarea: false,
+    },
+    { match: /e-?mail/, value: prof.email, allowTextarea: false },
+    { match: /phone|mobile|\btel\b|telephone/, value: prof.phone, allowTextarea: false },
+    { match: /linkedin/, value: prof.linkedinUrl, allowTextarea: false },
+    { match: /github/, value: prof.githubUrl, allowTextarea: false },
+    { match: /portfolio|website|personal.?url|\bblog\b/, value: portfolioOrGithub, allowTextarea: false },
+    { match: /\bcity\b/, value: prof.city || prof.location, allowTextarea: false },
+    { match: /\bstate\b|province|region/, value: prof.state, allowTextarea: false },
+    { match: /\blocation\b|\baddress\b/, value: prof.location, allowTextarea: false },
+    { match: /headline|current.?title|job.?title/, value: prof.headline, allowTextarea: false },
+    { match: /years?.?(of)?.?exp|experience.?years/, value: extra.yearsExperience, allowTextarea: false },
+    { match: /salary|compensation|desired.?pay|expected.?pay/, value: extra.desiredSalary, allowTextarea: false },
+    { match: /summary|about.?you|cover.?note|additional.?info/, value: prof.summary, allowTextarea: true, textareaOnly: true },
   ];
+
+  const SKIP_INPUT_TYPES = new Set([
+    "hidden",
+    "submit",
+    "button",
+    "reset",
+    "image",
+    "checkbox",
+    "radio",
+    "file",
+    "password",
+    "date",
+    "datetime-local",
+    "time",
+    "month",
+    "week",
+    "color",
+    "range",
+    "search",
+  ]);
+
+  const SKIP_SIGNAL_RE =
+    /\bsearch\b|company.?name|employer|referral|middle.?name|school|university|college|institution|degree|\bmajor\b|supervisor|manager|reference|emergency|username|user.?id|\blogin\b|password|phone.?ext|extension\b|\bext\b|country.?code|phone.?type|relocat|address.?line.?2|\bapt\b|\bsuite\b|postal|zip.?code|pronoun|gender|race|ethnicity|veteran|disability/;
 
   let filledFields = 0;
   let attachedResume = false;
 
-  // 1. Text inputs & textareas
-  const inputs = Array.from(document.querySelectorAll("input, textarea")).filter((el) => {
+  // 1. Text inputs & textareas (including open Shadow DOM)
+  const inputs = queryAllDeep("input, textarea").filter((el) => {
     if (el.disabled || el.readOnly) return false;
-    const type = (el.type || "text").toLowerCase();
-    if (["hidden", "submit", "button", "checkbox", "radio", "file", "password"].includes(type)) {
-      return false;
+    if (el.tagName === "INPUT") {
+      const type = (el.type || "text").toLowerCase();
+      if (SKIP_INPUT_TYPES.has(type)) return false;
     }
-    return el.offsetParent !== null;
+    return isVisible(el);
   });
 
   for (const input of inputs) {
     if (input.value && input.value.trim().length > 0) continue;
     const signal = fieldSignal(input);
     if (!signal) continue;
+    if (SKIP_SIGNAL_RE.test(signal)) continue;
 
-    // Avoid accidentally filling company name or search bars
-    if (/\bsearch\b|company.?name|employer|referral/.test(signal)) continue;
-
+    const isTextarea = input.tagName === "TEXTAREA";
     for (const rule of textRules) {
       if (!rule.value) continue;
+      if (isTextarea && !rule.allowTextarea) continue;
+      if (!isTextarea && rule.textareaOnly && !/\bsummary\b|\bbio\b/.test(signal)) continue;
       if (rule.match.test(signal)) {
-        setNativeValue(input, rule.value);
-        filledFields += 1;
+        const cleaned = sanitizeForInputType(input, rule.value);
+        if (!cleaned) break;
+        setNativeValue(input, cleaned);
+        if (input.value && input.value.trim().length > 0) {
+          filledFields += 1;
+        }
         break;
       }
     }
   }
 
   // 2. <select> dropdowns (State, Country, Work Authorization, Sponsorship)
-  const selects = Array.from(document.querySelectorAll("select")).filter(
-    (el) => !el.disabled && el.offsetParent !== null
-  );
+  const selects = queryAllDeep("select").filter((el) => !el.disabled && isVisible(el));
+
+  function isPlaceholderSelection(selectEl) {
+    const selected = selectEl.options?.[selectEl.selectedIndex];
+    if (!selected) return true;
+    const val = (selected.value || "").trim();
+    const text = (selected.text || "").trim().toLowerCase();
+    if (!val) return true;
+    return /^(select|choose|please\s+select|--+|n\/a$)/i.test(text);
+  }
+
+  function escapeRe(str) {
+    return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
 
   function pickSelectOption(selectEl, candidates) {
-    const cleanCandidates = candidates.filter(Boolean).map((c) => c.toLowerCase());
+    const cleanCandidates = candidates
+      .filter(Boolean)
+      .map((c) => String(c).trim().toLowerCase())
+      .filter(Boolean);
     if (cleanCandidates.length === 0) return false;
-    for (const opt of Array.from(selectEl.options)) {
-      if (!opt.value && !opt.text) continue;
+
+    const opts = Array.from(selectEl.options || []).filter(
+      (opt) => !opt.disabled && (opt.value || opt.text)
+    );
+
+    // Pass 1: exact value or label match
+    for (const opt of opts) {
       const optVal = opt.value.trim().toLowerCase();
       const optText = opt.text.trim().toLowerCase();
+      if (cleanCandidates.some((cand) => optVal === cand || optText === cand)) {
+        setNativeValue(selectEl, opt.value);
+        return true;
+      }
+    }
+
+    // Pass 2: word-start or whole-word match (avoids "Kansas" matching "Arkansas")
+    for (const opt of opts) {
+      const optText = opt.text.trim().toLowerCase();
       if (
-        cleanCandidates.some(
-          (cand) =>
-            optVal === cand ||
-            optText === cand ||
-            (cand.length >= 3 && optText.includes(cand))
-        )
+        cleanCandidates.some((cand) => {
+          if (cand.length < 2) return false;
+          const startRe = new RegExp(`^${escapeRe(cand)}(?:\\b|[,\\s–—-])`, "i");
+          if (startRe.test(optText)) return true;
+          if (cand.length >= 4) {
+            const wordRe = new RegExp(`\\b${escapeRe(cand)}\\b`, "i");
+            return wordRe.test(optText);
+          }
+          return false;
+        })
       ) {
         setNativeValue(selectEl, opt.value);
         return true;
       }
     }
+
     return false;
   }
 
+  const countryCandidates = inferCountryCandidates();
+
   for (const sel of selects) {
+    if (!isPlaceholderSelection(sel)) continue;
     const signal = fieldSignal(sel);
     if (!signal) continue;
-    if (/\bstate\b|province/.test(signal) && profile.state) {
-      const code = profile.state.trim().toUpperCase();
-      const full = US_STATES[code] || profile.state;
+    if (/\bstate\b|province/.test(signal) && prof.state) {
+      const code = prof.state.trim().toUpperCase();
+      const full = US_STATES[code] || prof.state;
       if (pickSelectOption(sel, [code, full])) filledFields += 1;
-    } else if (/country/.test(signal)) {
-      if (pickSelectOption(sel, ["United States", "United States of America", "USA", "US"])) {
+    } else if (/country/.test(signal) && !/phone|dial|code/.test(signal) && countryCandidates.length > 0) {
+      if (pickSelectOption(sel, countryCandidates)) {
         filledFields += 1;
       }
     } else if (/authoriz|legally.?work|eligible.?to.?work/.test(signal) && extra.workAuth) {
@@ -289,59 +631,160 @@ function injectedAutofillFrame(profile, extraAnswers, resumePayload) {
     }
   }
 
-  // 3. Radio buttons for Work Authorization & Visa Sponsorship
-  if (extra.workAuth || extra.sponsorship) {
-    const radios = Array.from(document.querySelectorAll('input[type="radio"]')).filter(
-      (el) => !el.disabled && el.offsetParent !== null
+  // 3. Radio buttons & ARIA radiogroups for Work Authorization & Visa Sponsorship
+  function resolveRadioGroupQuestion(el) {
+    const root = el.getRootNode ? el.getRootNode() : document;
+    const parts = [fieldSignal(el)];
+    const groupEl = el.closest?.(
+      '[role="radiogroup"], fieldset, .application-question, [data-automation-id*="formField"], [class*="fieldEntry"]'
     );
+    if (groupEl) {
+      parts.push(groupEl.getAttribute("aria-label") || "");
+      parts.push(getTextByIds(root, groupEl.getAttribute("aria-labelledby")));
+      const heading = groupEl.querySelector("legend, label, h3, h4, p, [class*='label']");
+      if (heading?.textContent) parts.push(heading.textContent.slice(0, 200));
+    }
+    return parts.filter(Boolean).join(" ").toLowerCase();
+  }
+
+  function matchAnswerText(optionText, desired) {
+    const cleanOpt = String(optionText || "").trim().toLowerCase();
+    const cleanDesired = String(desired || "").trim().toLowerCase();
+    if (!cleanOpt || !cleanDesired) return false;
+    return (
+      cleanOpt === cleanDesired ||
+      new RegExp(`^${escapeRe(cleanDesired)}(?:\\b|[,\\s–—-])`, "i").test(cleanOpt)
+    );
+  }
+
+  function findAssociatedLabel(el) {
+    if (el.labels && el.labels.length > 0) return el.labels[0];
+    const wrapping = el.closest?.("label");
+    if (wrapping) return wrapping;
+    if (el.id) {
+      try {
+        const sel = `label[for="${CSS.escape(el.id)}"]`;
+        const root = el.getRootNode ? el.getRootNode() : document;
+        return (
+          (root && typeof root.querySelector === "function" ? root.querySelector(sel) : null) ||
+          document.querySelector(sel)
+        );
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  if (extra.workAuth || extra.sponsorship) {
+    // 3a. Native <input type="radio"> (including visually hidden radios paired with visible labels)
+    const radios = queryAllDeep('input[type="radio"]').filter((el) => {
+      if (el.disabled) return false;
+      if (isVisible(el)) return true;
+      const lbl = findAssociatedLabel(el);
+      return Boolean(lbl && isVisible(lbl));
+    });
+
     const groups = new Map();
     for (const r of radios) {
-      const key = r.name || fieldSignal(r);
+      const key =
+        r.name ||
+        r.closest?.('[role="radiogroup"], fieldset, .application-question') ||
+        fieldSignal(r);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(r);
     }
 
     for (const groupRadios of groups.values()) {
       if (groupRadios.some((r) => r.checked)) continue;
-      const groupContext = fieldSignal(groupRadios[0]);
+      const groupContext = resolveRadioGroupQuestion(groupRadios[0]);
       let desired = "";
       if (/authoriz|legally.?work|eligible.?to.?work/.test(groupContext) && extra.workAuth) {
-        desired = extra.workAuth.toLowerCase();
+        desired = extra.workAuth;
       } else if (/sponsor|visa/.test(groupContext) && extra.sponsorship) {
-        desired = extra.sponsorship.toLowerCase();
+        desired = extra.sponsorship;
       }
       if (!desired) continue;
 
       const matchRadio = groupRadios.find((r) => {
-        const rText = (
-          (r.id && document.querySelector(`label[for="${CSS.escape(r.id)}"]`)?.textContent) ||
-          r.closest("label")?.textContent ||
-          r.value ||
-          ""
-        )
-          .trim()
-          .toLowerCase();
-        return rText === desired || rText.startsWith(desired);
+        const rText = getDirectLabelText(r) || r.value || "";
+        return matchAnswerText(rText, desired);
       });
       if (matchRadio) {
-        matchRadio.click();
-        matchRadio.dispatchEvent(new Event("change", { bubbles: true }));
+        const clickTarget = isVisible(matchRadio)
+          ? matchRadio
+          : findAssociatedLabel(matchRadio) || matchRadio;
+        clickTarget.click();
+        matchRadio.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+        highlightEl(clickTarget);
+        filledFields += 1;
+      }
+    }
+
+    // 3b. Custom ARIA [role="radiogroup"] with [role="radio"] (Ashby, Workday, React-Aria)
+    const ariaGroups = queryAllDeep('[role="radiogroup"]').filter((g) => isVisible(g));
+    for (const group of ariaGroups) {
+      if (group.querySelector('input[type="radio"]')) continue; // Handled above
+      const ariaRadios = Array.from(group.querySelectorAll('[role="radio"]')).filter(
+        (r) => r.getAttribute("aria-disabled") !== "true" && isVisible(r)
+      );
+      if (ariaRadios.length === 0) continue;
+      if (ariaRadios.some((r) => r.getAttribute("aria-checked") === "true")) continue;
+
+      const groupContext = resolveRadioGroupQuestion(ariaRadios[0]);
+      let desired = "";
+      if (/authoriz|legally.?work|eligible.?to.?work/.test(groupContext) && extra.workAuth) {
+        desired = extra.workAuth;
+      } else if (/sponsor|visa/.test(groupContext) && extra.sponsorship) {
+        desired = extra.sponsorship;
+      }
+      if (!desired) continue;
+
+      const matchBtn = ariaRadios.find((r) =>
+        matchAnswerText(r.textContent || r.getAttribute("aria-label") || "", desired)
+      );
+      if (matchBtn) {
+        matchBtn.click();
+        highlightEl(matchBtn);
         filledFields += 1;
       }
     }
   }
 
-  // 4. Resume file input auto-attach via DataTransfer
+  // 4. Resume file input auto-attach via DataTransfer (supports hidden & Shadow DOM file inputs)
   if (resumePayload && resumePayload.base64) {
-    const fileInputs = Array.from(document.querySelectorAll('input[type="file"]')).filter(
-      (el) => !el.disabled
+    const fileInputs = queryAllDeep('input[type="file"]').filter(
+      (el) => !el.disabled && el.isConnected && !(el.files && el.files.length > 0)
     );
-    const resumeInput = fileInputs.find((el) => {
-      if (el.files && el.files.length > 0) return false;
-      const sig = `${fieldSignal(el)} ${(el.accept || "").toLowerCase()}`;
-      if (/cover.?letter|transcript|photo|avatar|image/.test(sig)) return false;
-      return /resume|cv|pdf|doc|application/.test(sig) || fileInputs.length === 1;
+
+    const fileName = resumePayload.fileName || "resume.pdf";
+    const mimeType = resumePayload.mimeType || "application/pdf";
+    const ext = fileName.includes(".") ? `.${fileName.split(".").pop().toLowerCase()}` : ".pdf";
+
+    function acceptsResume(el) {
+      const accept = (el.accept || "").trim().toLowerCase();
+      if (!accept) return true;
+      const tokens = accept.split(",").map((t) => t.trim()).filter(Boolean);
+      return tokens.some(
+        (t) =>
+          t === "*/*" ||
+          t === ext ||
+          t === mimeType.toLowerCase() ||
+          (t.endsWith("/*") && mimeType.toLowerCase().startsWith(t.slice(0, -1)))
+      );
+    }
+
+    const candidates = fileInputs.filter((el) => {
+      const accept = (el.accept || "").toLowerCase();
+      if (/^(?:image|video|audio)\//.test(accept)) return false;
+      const sig = `${fieldSignal(el)} ${accept}`;
+      if (/cover.?letter|transcript|photo|avatar|image|portfolio|writing.?sample|video|certificate|license|id.?card/.test(sig)) {
+        return false;
+      }
+      return /resume|\bcv\b|pdf|doc|application/.test(sig) || fileInputs.length === 1;
     });
+
+    const resumeInput = candidates.find(acceptsResume) || candidates[0];
 
     if (resumeInput) {
       try {
@@ -350,16 +793,19 @@ function injectedAutofillFrame(profile, extraAnswers, resumePayload) {
         for (let i = 0; i < binary.length; i += 1) {
           bytes[i] = binary.charCodeAt(i);
         }
-        const file = new File([bytes], resumePayload.fileName || "resume.pdf", {
-          type: resumePayload.mimeType || "application/pdf",
+        const file = new File([bytes], fileName, {
+          type: mimeType,
+          lastModified: Date.now(),
         });
         const dt = new DataTransfer();
         dt.items.add(file);
         resumeInput.files = dt.files;
-        resumeInput.dispatchEvent(new Event("input", { bubbles: true }));
-        resumeInput.dispatchEvent(new Event("change", { bubbles: true }));
-        highlightEl(resumeInput.parentElement || resumeInput);
-        attachedResume = true;
+        resumeInput.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+        resumeInput.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+        if (resumeInput.files && resumeInput.files.length > 0) {
+          highlightEl(resumeInput.parentElement || resumeInput);
+          attachedResume = true;
+        }
       } catch {
         // Ignore sites blocking synthetic DataTransfer
       }
@@ -376,11 +822,20 @@ async function autofillTab(tabId) {
     getResumeCached(),
   ]);
 
-  const results = await chrome.scripting.executeScript({
-    target: { tabId, allFrames: true },
-    func: injectedAutofillFrame,
-    args: [profileData.profile, cfg.extraAnswers, resumePayload],
-  });
+  let results;
+  try {
+    results = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: injectedAutofillFrame,
+      args: [profileData?.profile || {}, cfg.extraAnswers, resumePayload],
+    });
+  } catch (err) {
+    const msg = String(err?.message || "");
+    if (/cannot access|restricted|extensions gallery|chrome:\/\//i.test(msg)) {
+      throw new Error("Cannot autofill this browser page. Open a job application page first.");
+    }
+    throw err;
+  }
 
   let filledFields = 0;
   let attachedResume = false;
@@ -402,8 +857,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     try {
       switch (msg?.type) {
         case "JT_CLEAR_CACHE": {
-          profileCache.data = null;
-          resumeCache.data = null;
+          clearCaches();
           sendResponse({ ok: true });
           return;
         }

@@ -29,20 +29,25 @@
   "content_scripts": [
     {
       "matches": [
-        "https://www.linkedin.com/jobs/*",
+        "https://*.linkedin.com/jobs/*",
         "https://linkedin.com/jobs/*",
         "https://*.indeed.com/*",
-        "https://www.ziprecruiter.com/*",
-        "https://www.glassdoor.com/Job/*",
-        "https://www.glassdoor.com/job-listing/*",
+        "https://*.ziprecruiter.com/*",
+        "https://*.glassdoor.com/Job/*",
+        "https://*.glassdoor.com/Jobs/*",
+        "https://*.glassdoor.com/job-listing/*",
+        "https://*.glassdoor.co.uk/Job/*",
+        "https://*.glassdoor.co.uk/job-listing/*",
         "https://*.greenhouse.io/*",
         "https://jobs.lever.co/*",
         "https://jobs.ashbyhq.com/*",
         "https://*.myworkdayjobs.com/*",
+        "https://*.myworkdaysite.com/*",
         "https://jobs.smartrecruiters.com/*",
         "https://*.icims.com/*",
         "https://wellfound.com/jobs*",
-        "https://builtin.com/job/*"
+        "https://www.wellfound.com/jobs*",
+        "https://*.builtin.com/job/*"
       ],
       "js": ["shared.js", "content.js"],
       "run_at": "document_idle"

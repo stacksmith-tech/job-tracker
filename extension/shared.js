@@ -3,7 +3,7 @@
     "TypeScript",
     "JavaScript",
     "Python",
-    "Go",
+    "Golang",
     "Rust",
     "Java",
     "C++",
@@ -22,7 +22,7 @@
     "FastAPI",
     "Spring Boot",
     "GraphQL",
-    "REST",
+    "REST API",
     "PostgreSQL",
     "MySQL",
     "MongoDB",
@@ -42,6 +42,28 @@
     "Tailwind",
     "Figma",
   ];
+
+  // Keywords that are also common English words need stricter matching to avoid false positives.
+  const KEYWORD_MATCHERS = {
+    go: (rawText) =>
+      /(^|[^a-z0-9])golang([^a-z0-9]|$)/i.test(rawText) ||
+      /(?:^|[,/(\s])Go(?:\s*(?:,|\/|\)|\blang\b|\blanguage\b|\bengineer|\bdeveloper|\bbackend|\bservices?\b|\bmicroservices?\b))/.test(
+        rawText
+      ),
+    golang: (rawText) =>
+      /(^|[^a-z0-9])golang([^a-z0-9]|$)/i.test(rawText) ||
+      /(?:^|[,/(\s])Go(?:\s*(?:,|\/|\)|\blang\b|\blanguage\b|\bengineer|\bdeveloper|\bbackend|\bservices?\b|\bmicroservices?\b))/.test(
+        rawText
+      ),
+    rest: (rawText) =>
+      /(^|[^a-z0-9])(?:restful|rest\s+api(?:s)?|rest\s+services?)([^a-z0-9]|$)/i.test(rawText) ||
+      /(^|[^A-Za-z0-9])REST([^A-Za-z0-9]|$)/.test(rawText),
+    "rest api": (rawText) =>
+      /(^|[^a-z0-9])(?:restful|rest\s+api(?:s)?|rest\s+services?)([^a-z0-9]|$)/i.test(rawText) ||
+      /(^|[^A-Za-z0-9])REST([^A-Za-z0-9]|$)/.test(rawText),
+    "next.js": (rawText) => /(^|[^a-z0-9])next\.?js([^a-z0-9]|$)/i.test(rawText),
+    "node.js": (rawText) => /(^|[^a-z0-9])node\.?js([^a-z0-9]|$)/i.test(rawText),
+  };
 
   const STOP_WORDS = new Set([
     "the",
@@ -64,11 +86,15 @@
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
-  function keywordMatches(needle, haystackLower) {
+  function keywordMatches(needle, haystackRaw, haystackLower) {
     const clean = String(needle || "").trim().toLowerCase();
     if (!clean) return false;
+    const custom = KEYWORD_MATCHERS[clean];
+    if (custom) {
+      return custom(haystackRaw || haystackLower || "");
+    }
     const pattern = new RegExp(
-      `(^|[^a-z0-9])${escapeRegExp(clean)}([^a-z0-9]|$)`,
+      `(^|[^a-z0-9])${escapeRegExp(clean)}([^a-z0-9+#]|$)`,
       "i"
     );
     return pattern.test(haystackLower);
@@ -97,18 +123,52 @@
       .join(" ");
   }
 
+  function safeHttpUrl(raw) {
+    try {
+      const u = new URL(String(raw || "").trim());
+      if (u.protocol === "http:" || u.protocol === "https:") {
+        return u.href.replace(/\/+$/, "");
+      }
+    } catch {
+      // Invalid URL
+    }
+    return "";
+  }
+
   // Self-contained job extractor (safe to run directly or inject via executeScript).
+  // IMPORTANT: Do not reference outer-scope helpers inside this function.
   function extractJobFromPage() {
     const rawUrl = window.location.href;
     const host = window.location.hostname.toLowerCase();
     const params = new URLSearchParams(window.location.search);
 
+    const hostMatches = (domain) => host === domain || host.endsWith(`.${domain}`);
     const norm = (str) => String(str || "").replace(/\s+/g, " ").trim();
-    const pick = (sels) => {
+    const pick = (sels, root = document) => {
       for (const s of sels) {
-        const el = document.querySelector(s);
+        let el = null;
+        try {
+          el = root.querySelector(s);
+        } catch {
+          el = null;
+        }
         const t = norm(el?.textContent || "");
         if (t) return t;
+      }
+      return "";
+    };
+    const pickMatching = (sels, regex, root = document) => {
+      for (const s of sels) {
+        let nodes = [];
+        try {
+          nodes = root.querySelectorAll(s);
+        } catch {
+          nodes = [];
+        }
+        for (const el of nodes) {
+          const t = norm(el?.textContent || "");
+          if (t && regex.test(t)) return t;
+        }
       }
       return "";
     };
@@ -118,9 +178,62 @@
         .filter(Boolean)
         .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
         .join(" ");
+    const decodeHtmlText = (raw) =>
+      norm(
+        String(raw || "")
+          .replace(/&lt;/gi, "<")
+          .replace(/&gt;/gi, ">")
+          .replace(/&amp;/gi, "&")
+          .replace(/&quot;/gi, '"')
+          .replace(/&#39;|&apos;/gi, "'")
+          .replace(/&nbsp;/gi, " ")
+          .replace(/<[^>]+>/g, " ")
+      );
+    const salaryRe = /(?:[$€£¥]\s?\d|\d{2,3}\s?k\b|\b\d{1,3}(?:,\d{3})+\s*(?:[-–—to]+\s*[$€£¥]?\d|\/yr|per\s+year|a\s+year|\/hr|an\s+hour))/i;
 
-    // 1. LinkedIn Jobs (supports split-pane search & direct /jobs/view/)
-    if (host.includes("linkedin.com")) {
+    const findJsonLdJob = () => {
+      const scripts = document.querySelectorAll('script[type="application/ld+json"]');
+      for (const script of scripts) {
+        try {
+          const parsed = JSON.parse(script.textContent || "");
+          const list = Array.isArray(parsed)
+            ? parsed
+            : Array.isArray(parsed?.["@graph"])
+              ? parsed["@graph"]
+              : [parsed];
+          const job = list.find(
+            (node) =>
+              node &&
+              (node["@type"] === "JobPosting" ||
+                (Array.isArray(node["@type"]) && node["@type"].includes("JobPosting")))
+          );
+          if (job && job.title) return job;
+        } catch {
+          // Ignore malformed JSON-LD
+        }
+      }
+      return null;
+    };
+
+    const formatJsonLdSalary = (baseSalary) => {
+      if (!baseSalary || typeof baseSalary !== "object") return "";
+      const currency = baseSalary.currency === "USD" || !baseSalary.currency ? "$" : `${baseSalary.currency} `;
+      const val = baseSalary.value || baseSalary;
+      const min = val.minValue;
+      const max = val.maxValue;
+      const single = val.value;
+      const unit = val.unitText ? `/${String(val.unitText).toLowerCase()}` : "";
+      if (min != null && max != null) {
+        return `${currency}${Number(min).toLocaleString()} - ${currency}${Number(max).toLocaleString()}${unit}`;
+      }
+      if (single != null) {
+        return `${currency}${Number(single).toLocaleString()}${unit}`;
+      }
+      return "";
+    };
+
+    // 1. LinkedIn Jobs (supports split-pane search, collections, & direct /jobs/view/)
+    if (hostMatches("linkedin.com")) {
       const currentJobId =
         params.get("currentJobId") ||
         (window.location.pathname.match(/\/jobs\/view\/(\d+)/) || [])[1] ||
@@ -128,43 +241,68 @@
       const canonicalUrl = currentJobId
         ? `https://www.linkedin.com/jobs/view/${currentJobId}/`
         : rawUrl;
-      const role = pick([
-        ".job-details-jobs-unified-top-card__job-title h1",
-        ".job-details-jobs-unified-top-card__job-title",
-        ".jobs-unified-top-card__job-title",
-        "h1.t-24",
-        "h1",
-      ]);
-      const company = pick([
-        ".job-details-jobs-unified-top-card__company-name a",
-        ".job-details-jobs-unified-top-card__company-name",
-        ".jobs-unified-top-card__company-name a",
-        ".jobs-unified-top-card__company-name",
-        ".topcard__org-name-link",
-      ]);
-      const location = pick([
-        ".job-details-jobs-unified-top-card__tertiary-description-container .tvm__text",
-        ".job-details-jobs-unified-top-card__primary-description-container .tvm__text",
-        ".jobs-unified-top-card__bullet",
-        ".topcard__flavor--bullet",
-      ]);
-      const salary = pick([
-        ".job-details-preferences-and-skills__pill",
-        ".salary-main-rail__data-amount",
-      ]);
-      const descriptionText = pick([
-        "#job-details",
-        ".jobs-description__content",
-        ".jobs-box__html-content",
-        ".show-more-less-html__markup",
-      ]).slice(0, 8000);
+      const detailRoot =
+        document.querySelector(".jobs-search__job-details") ||
+        document.querySelector(".scaffold-layout__detail") ||
+        document;
+      const role = pick(
+        [
+          ".job-details-jobs-unified-top-card__job-title h1",
+          ".job-details-jobs-unified-top-card__job-title a",
+          ".job-details-jobs-unified-top-card__job-title",
+          ".jobs-unified-top-card__job-title",
+          ".top-card-layout__title",
+          ".topcard__title",
+          "h1.t-24",
+        ],
+        detailRoot
+      );
+      const company = pick(
+        [
+          ".job-details-jobs-unified-top-card__company-name a",
+          ".job-details-jobs-unified-top-card__company-name",
+          ".jobs-unified-top-card__company-name a",
+          ".jobs-unified-top-card__company-name",
+          'a[data-tracking-control-name="public_jobs_topcard-org-name"]',
+          ".topcard__org-name-link",
+        ],
+        detailRoot
+      );
+      const location = pick(
+        [
+          ".job-details-jobs-unified-top-card__tertiary-description-container .tvm__text",
+          ".job-details-jobs-unified-top-card__primary-description-container .tvm__text",
+          ".jobs-unified-top-card__bullet",
+          ".topcard__flavor--bullet",
+        ],
+        detailRoot
+      );
+      const salary = pickMatching(
+        [
+          ".job-details-fit-level-preferences button",
+          ".job-details-preferences-and-skills__pill",
+          ".salary-main-rail__data-amount",
+          ".compensation__salary",
+        ],
+        salaryRe,
+        detailRoot
+      );
+      const descriptionText = pick(
+        [
+          "#job-details",
+          ".jobs-description__content",
+          ".jobs-box__html-content",
+          ".show-more-less-html__markup",
+        ],
+        detailRoot
+      ).slice(0, 8000);
 
       if (role || company) {
         return {
           company,
           role,
           location,
-          salary: /\$|\d+k/i.test(salary) ? salary : "",
+          salary,
           url: canonicalUrl,
           descriptionText,
           site: "linkedin",
@@ -172,33 +310,40 @@
       }
     }
 
-    // 2. Indeed (supports right-hand split pane & /viewjob)
-    if (host.includes("indeed.com")) {
+    // 2. Indeed (supports right-hand split pane & /viewjob across regional domains)
+    if (hostMatches("indeed.com")) {
       const vjk = params.get("vjk") || params.get("jk") || "";
       const canonicalUrl = vjk
-        ? `https://www.indeed.com/viewjob?jk=${encodeURIComponent(vjk)}`
+        ? `${window.location.origin}/viewjob?jk=${encodeURIComponent(vjk)}`
         : rawUrl;
       const role = pick([
         '[data-testid="jobsearch-JobInfoHeader-title"] span',
         '[data-testid="jobsearch-JobInfoHeader-title"]',
         "h1.jobsearch-JobInfoHeader-title",
         "h2.jobsearch-JobInfoHeader-title",
-      ]).replace(/\s*-\s*job post$/i, "");
+      ]).replace(/\s*[-–—]\s*job post$/i, "");
       const company = pick([
         '[data-testid="inlineHeader-companyName"] a',
         '[data-testid="inlineHeader-companyName"]',
         '[data-company-name="true"]',
         ".jobsearch-CompanyInfoWithoutHeaderImage a",
+        ".jobsearch-InlineCompanyRating a",
       ]);
       const location = pick([
         '[data-testid="inlineHeader-companyLocation"]',
+        '[data-testid="jobsearch-JobInfoHeader-companyLocation"]',
         '[data-testid="job-location"]',
         ".jobsearch-JobInfoHeader-subtitle div:last-child",
       ]);
-      const salary = pick([
-        "#salaryInfoAndJobType span",
-        '[data-testid="attribute_snippet_testid"]',
-      ]);
+      const salary = pickMatching(
+        [
+          "#salaryInfoAndJobType span",
+          '[data-testid="attribute_snippet_testid"]',
+          ".salary-snippet-container",
+          '[data-testid="jobsearch-OtherJobDetailsContainer"] span',
+        ],
+        salaryRe
+      );
       const descriptionText = pick(["#jobDescriptionText", ".jobsearch-jobDescriptionText"]).slice(
         0,
         8000
@@ -209,7 +354,7 @@
           company,
           role,
           location,
-          salary: /\$|\d+k/i.test(salary) ? salary : "",
+          salary,
           url: canonicalUrl,
           descriptionText,
           site: "indeed",
@@ -218,25 +363,36 @@
     }
 
     // 3. ZipRecruiter
-    if (host.includes("ziprecruiter.com")) {
+    if (hostMatches("ziprecruiter.com")) {
       const role = pick([
         '[data-testid="job-details-header-title"]',
+        '[data-testid="job-title"]',
+        'h1[class*="job_title"]',
         "h1.job_title",
         "main h1",
-        "h1",
       ]);
       const company = pick([
         '[data-testid="job-details-header-company"]',
+        '[data-testid="company-name"]',
         ".hiring_company_text",
         'a[href*="/co/"]',
       ]);
       const location = pick([
         '[data-testid="job-details-header-location"]',
+        '[data-testid="job-location"]',
         ".hiring_location",
       ]);
-      const salary = pick(['[data-testid="job-details-header-salary"]', ".compensation"]);
+      const salary = pickMatching(
+        [
+          '[data-testid="job-details-header-salary"]',
+          '[data-testid="job-salary"]',
+          ".compensation",
+        ],
+        salaryRe
+      );
       const descriptionText = pick([
         '[data-testid="job-details-description"]',
+        '[data-testid="job-description"]',
         ".job_description",
         "main",
       ]).slice(0, 8000);
@@ -246,7 +402,7 @@
           company,
           role,
           location,
-          salary: /\$|\d+k/i.test(salary) ? salary : "",
+          salary,
           url: rawUrl,
           descriptionText,
           site: "ziprecruiter",
@@ -254,26 +410,59 @@
       }
     }
 
-    // 4. Workday
-    if (host.includes("myworkdayjobs.com")) {
-      const role = pick([
-        '[data-automation-id="jobPostingHeader"]',
-        "h2[data-automation-id]",
-        "h1",
+    // 4. Workday (myworkdayjobs.com & myworkdaysite.com)
+    if (hostMatches("myworkdayjobs.com") || hostMatches("myworkdaysite.com")) {
+      const ldJob = findJsonLdJob();
+      const role =
+        pick([
+          '[data-automation-id="jobPostingHeader"]',
+          '[data-automation-id="jobTitle"]',
+          "h2[data-automation-id]",
+          "main h1",
+          "h1",
+        ]) || norm(ldJob?.title || "");
+
+      const ldCompany =
+        typeof ldJob?.hiringOrganization === "string"
+          ? ldJob.hiringOrganization
+          : ldJob?.hiringOrganization?.name || "";
+      const ogSite =
+        document.querySelector('meta[property="og:site_name"]')?.getAttribute("content") || "";
+      const logoAlt =
+        document.querySelector('img[data-automation-id="logo"]')?.getAttribute("alt") || "";
+      let fallbackCompany = "";
+      if (hostMatches("myworkdaysite.com")) {
+        const segs = window.location.pathname.split("/").filter(Boolean);
+        // Pattern: /recruiting/<company>/<site>/...
+        const candidateSlug = segs[0]?.toLowerCase() === "recruiting" ? segs[1] : segs[0];
+        fallbackCompany = titleCase(candidateSlug || "");
+      } else {
+        const sub = host.split(".")[0] || "";
+        if (!/^wd\d+$/i.test(sub)) {
+          fallbackCompany = titleCase(sub.replace(/\d+$/, ""));
+        }
+      }
+      const company =
+        norm(ldCompany) ||
+        norm(ogSite) ||
+        norm(logoAlt.replace(/\s*logo$/i, "")) ||
+        fallbackCompany;
+
+      const location = pick([
+        '[data-automation-id="locations"] dd',
+        '[data-automation-id="locations"]',
       ]);
-      const sub = host.split(".")[0] || "";
-      const company = titleCase(sub.replace(/\d+$/, ""));
-      const location = pick(['[data-automation-id="locations"] dd', '[data-automation-id="locations"]']);
-      const descriptionText = pick(['[data-automation-id="jobPostingDescription"]', "main"]).slice(
-        0,
-        8000
-      );
+      const descriptionText = (
+        pick(['[data-automation-id="jobPostingDescription"]', "main"]) ||
+        decodeHtmlText(ldJob?.description || "")
+      ).slice(0, 8000);
+
       if (role || company) {
         return {
           company,
           role,
           location,
-          salary: "",
+          salary: formatJsonLdSalary(ldJob?.baseSalary),
           url: rawUrl,
           descriptionText,
           site: "workday",
@@ -281,15 +470,33 @@
       }
     }
 
-    // 5. Glassdoor
-    if (host.includes("glassdoor.com")) {
-      const role = pick(['[data-test="job-title"]', "h1"]);
-      const company = pick(['[data-test="employer-name"]', '[class*="EmployerProfile_employerName"]']).replace(
-        /\s*\d\.\d\s*★?.*$/,
-        ""
+    // 5. Glassdoor (glassdoor.com, glassdoor.co.uk, etc.)
+    if (hostMatches("glassdoor.com") || hostMatches("glassdoor.co.uk")) {
+      const role = pick([
+        '[data-test="job-title"]',
+        '[data-test="jobTitle"]',
+        '[class*="JobDetails_jobTitle"]',
+        'h1[id^="jd-job-title"]',
+        "main h1",
+      ]);
+      const company = pick([
+        '[data-test="employer-name"]',
+        '[class*="EmployerProfile_employerNameHeading"]',
+        '[class*="EmployerProfile_employerName"]',
+      ]).replace(/\s*\d(?:\.\d)?\s*★?.*$/, "");
+      const location = pick([
+        '[data-test="location"]',
+        '[data-test="emp-location"]',
+        '[class*="JobDetails_location"]',
+      ]);
+      const salary = pickMatching(
+        [
+          '[data-test="detailSalary"]',
+          '[class*="SalaryEstimate_salaryRange"]',
+          '[data-test="salary-estimate"]',
+        ],
+        salaryRe
       );
-      const location = pick(['[data-test="location"]']);
-      const salary = pick(['[data-test="detailSalary"]']);
       const descriptionText = pick([
         '[data-test="jobDescriptionContent"]',
         '[class*="JobDetails_jobDescription"]',
@@ -299,7 +506,7 @@
           company,
           role,
           location,
-          salary: /\$|\d+k/i.test(salary) ? salary : "",
+          salary,
           url: rawUrl,
           descriptionText,
           site: "glassdoor",
@@ -307,87 +514,143 @@
       }
     }
 
-    // 6. JSON-LD JobPosting (works on many career sites + ATS boards)
-    const scripts = document.querySelectorAll('script[type="application/ld+json"]');
-    for (const script of scripts) {
-      try {
-        const parsed = JSON.parse(script.textContent || "");
-        const list = Array.isArray(parsed)
-          ? parsed
-          : Array.isArray(parsed["@graph"])
-            ? parsed["@graph"]
-            : [parsed];
-        const job = list.find(
-          (node) =>
-            node &&
-            (node["@type"] === "JobPosting" ||
-              (Array.isArray(node["@type"]) && node["@type"].includes("JobPosting")))
-        );
-        if (job && job.title) {
-          const company =
-            typeof job.hiringOrganization === "string"
-              ? job.hiringOrganization
-              : job.hiringOrganization?.name || "";
-          const addr = Array.isArray(job.jobLocation)
-            ? job.jobLocation[0]?.address
-            : job.jobLocation?.address;
-          const location = addr
-            ? [addr.addressLocality, addr.addressRegion].filter(Boolean).join(", ")
-            : job.jobLocationType === "TELECOMMUTE"
-              ? "Remote"
-              : "";
-          const desc = String(job.description || "")
-            .replace(/<[^>]+>/g, " ")
-            .replace(/\s+/g, " ")
-            .trim()
-            .slice(0, 8000);
-          return {
-            company: norm(company),
-            role: norm(job.title),
-            location: norm(location),
-            salary: "",
-            url: rawUrl,
-            descriptionText: desc || norm(document.body?.innerText || "").slice(0, 6000),
-            site: "json-ld",
-          };
-        }
-      } catch {
-        // Ignore malformed JSON-LD
+    // 6. Greenhouse / Lever / Ashby / SmartRecruiters (before generic JSON-LD so ATS specifics win)
+    if (
+      hostMatches("greenhouse.io") ||
+      hostMatches("lever.co") ||
+      hostMatches("ashbyhq.com") ||
+      hostMatches("smartrecruiters.com")
+    ) {
+      const ldJob = findJsonLdJob();
+      const pathSegs = window.location.pathname.split("/").filter(Boolean);
+      const ogSite =
+        document.querySelector('meta[property="og:site_name"]')?.getAttribute("content") || "";
+      const ldCompany =
+        typeof ldJob?.hiringOrganization === "string"
+          ? ldJob.hiringOrganization
+          : ldJob?.hiringOrganization?.name || "";
+
+      let role = "";
+      let company = "";
+      let location = "";
+      let descriptionText = "";
+
+      if (hostMatches("greenhouse.io")) {
+        role = pick([
+          ".job__title h1",
+          "h1.app-title",
+          ".app-title",
+          "main h1",
+          "h1",
+        ]);
+        const ghCompany = pick([".company-name"]).replace(/^at\s+/i, "");
+        const slug =
+          pathSegs[0] === "embed" ? params.get("for") || "" : pathSegs[0] || "";
+        const titleAtMatch = document.title.match(/\bat\s+([^|-]+)$/i);
+        company =
+          norm(ldCompany) ||
+          ghCompany ||
+          norm(titleAtMatch ? titleAtMatch[1] : "") ||
+          norm(ogSite) ||
+          titleCase(slug);
+        location = pick([".job__location", ".location", '[class*="location"]']);
+        descriptionText = pick([
+          ".job__description",
+          "#content",
+          "main",
+          "article",
+        ]);
+      } else if (hostMatches("lever.co")) {
+        role = pick([".posting-headline h2", "h2", "h1"]);
+        const logoAlt =
+          document.querySelector(".main-header-logo img")?.getAttribute("alt") || "";
+        const titleCompany = (document.title.split(/\s+[-–—]\s+/)[0] || "").trim();
+        company =
+          norm(ldCompany) ||
+          norm(logoAlt.replace(/\s*logo$/i, "")) ||
+          (titleCompany && titleCompany !== role ? titleCompany : "") ||
+          titleCase(pathSegs[0] || "");
+        location = pick([
+          ".posting-categories .location",
+          ".posting-categories .workplaceTypes",
+          ".location",
+        ]);
+        descriptionText = pick([".posting-page", ".section-wrapper", "main"]);
+      } else if (hostMatches("ashbyhq.com")) {
+        role = pick([
+          "h1.ashby-job-posting-heading",
+          '[class*="ashby-job-posting-heading"]',
+          "main h1",
+          "h1",
+        ]);
+        const titleAt = document.title.match(/(?:@|\bat\b)\s*([^|-]+)$/i);
+        company =
+          norm(ldCompany) ||
+          norm(titleAt ? titleAt[1] : "") ||
+          norm(ogSite) ||
+          titleCase(pathSegs[0] || "");
+        location = pick([
+          '[class*="ashby-job-posting-brief"] p',
+          '[class*="location"]',
+        ]);
+        descriptionText = pick([
+          '[class*="ashby-job-posting-description"]',
+          "main",
+          "article",
+        ]);
+      } else {
+        role = pick(["h1.job-title", "main h1", "h1"]);
+        company = norm(ldCompany) || norm(ogSite) || titleCase(pathSegs[0] || "");
+        location = pick([".job-location", '[class*="location"]']);
+        descriptionText = pick([".job-sections", "main", "article"]);
+      }
+
+      if (role || company) {
+        return {
+          company,
+          role: role || norm(ldJob?.title || "") || document.title,
+          location,
+          salary: formatJsonLdSalary(ldJob?.baseSalary),
+          url: rawUrl,
+          descriptionText: (
+            descriptionText ||
+            decodeHtmlText(ldJob?.description || "") ||
+            norm(document.body?.innerText || "")
+          ).slice(0, 8000),
+          site: "ats",
+        };
       }
     }
 
-    // 7. Greenhouse / Lever / Ashby / SmartRecruiters
-    const h1 = pick(["h1", ".app-title", ".posting-headline h2"]);
-    if (
-      host.endsWith("greenhouse.io") ||
-      host.endsWith("lever.co") ||
-      host.endsWith("ashbyhq.com") ||
-      host.endsWith("smartrecruiters.com")
-    ) {
-      const slug = window.location.pathname.split("/").filter(Boolean)[0] || "";
-      const location = pick([
-        ".location",
-        ".posting-categories .location",
-        '[class*="location"]',
-      ]);
-      const descriptionText = pick([
-        "#content",
-        ".posting-page",
-        "main",
-        "article",
-      ]).slice(0, 8000);
+    // 7. JSON-LD JobPosting (works on many career sites + ATS boards)
+    const ldJob = findJsonLdJob();
+    if (ldJob && ldJob.title) {
+      const company =
+        typeof ldJob.hiringOrganization === "string"
+          ? ldJob.hiringOrganization
+          : ldJob.hiringOrganization?.name || "";
+      const addr = Array.isArray(ldJob.jobLocation)
+        ? ldJob.jobLocation[0]?.address
+        : ldJob.jobLocation?.address;
+      const location = addr
+        ? [addr.addressLocality, addr.addressRegion].filter(Boolean).join(", ")
+        : ldJob.jobLocationType === "TELECOMMUTE"
+          ? "Remote"
+          : "";
+      const desc = decodeHtmlText(ldJob.description || "").slice(0, 8000);
       return {
-        company: titleCase(slug),
-        role: h1 || document.title,
-        location,
-        salary: "",
+        company: norm(company),
+        role: norm(ldJob.title),
+        location: norm(location),
+        salary: formatJsonLdSalary(ldJob.baseSalary),
         url: rawUrl,
-        descriptionText: descriptionText || norm(document.body?.innerText || "").slice(0, 6000),
-        site: "ats",
+        descriptionText: desc || norm(document.body?.innerText || "").slice(0, 6000),
+        site: "json-ld",
       };
     }
 
     // 8. OpenGraph / <title> fallback
+    const h1 = pick(["main h1", "article h1", "h1", ".app-title", ".posting-headline h2"]);
     const ogTitle =
       document.querySelector('meta[property="og:title"]')?.getAttribute("content") ||
       document.title ||
@@ -397,7 +660,7 @@
       "";
     const bodyText = norm(document.body?.innerText || "").slice(0, 6000);
 
-    const atMatch = ogTitle.match(/^(.+?)\s+at\s+([^|-]+)/i);
+    const atMatch = ogTitle.match(/^(.+?)\s+(?:at|@)\s+([^|-]+)/i);
     if (atMatch) {
       return {
         company: norm(atMatch[2]),
@@ -454,12 +717,14 @@
 
     const headline = String(profile?.headline || "").trim();
     const hasCriteria = skills.length > 0 || Boolean(headline);
-    const haystack = `${job?.role || ""} ${job?.descriptionText || ""}`.toLowerCase();
-    const titleLower = String(job?.role || "").toLowerCase();
+    const haystackRaw = `${job?.role || ""} ${job?.descriptionText || ""}`;
+    const haystackLower = haystackRaw.toLowerCase();
+    const titleRaw = String(job?.role || "");
+    const titleLower = titleRaw.toLowerCase();
 
     const matchedSkills = [];
     for (const skill of skills) {
-      if (keywordMatches(skill, haystack)) {
+      if (keywordMatches(skill, haystackRaw, haystackLower)) {
         matchedSkills.push(skill);
       }
     }
@@ -476,17 +741,26 @@
         .split(/[^a-z0-9+#.]+/)
         .filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
       if (tokens.length > 0) {
-        const hits = tokens.filter((t) => keywordMatches(t, titleLower)).length;
+        const hits = tokens.filter((t) => keywordMatches(t, titleRaw, titleLower)).length;
         score += Math.round(Math.min(1, hits / Math.min(tokens.length, 2)) * 25);
       }
     }
 
     // Find notable keywords in the JD that aren't in the user's profile yet.
     const profileSkillLower = new Set(skills.map((s) => s.toLowerCase()));
+    const hasGoSkill = profileSkillLower.has("go") || profileSkillLower.has("golang");
+    const hasRestSkill =
+      profileSkillLower.has("rest") ||
+      profileSkillLower.has("rest api") ||
+      profileSkillLower.has("restful");
+
     const missingKeywords = [];
     for (const kw of COMMON_TECH_KEYWORDS) {
-      if (profileSkillLower.has(kw.toLowerCase())) continue;
-      if (keywordMatches(kw, haystack)) {
+      const kwLower = kw.toLowerCase();
+      if (profileSkillLower.has(kwLower)) continue;
+      if (kwLower === "golang" && hasGoSkill) continue;
+      if (kwLower === "rest api" && hasRestSkill) continue;
+      if (keywordMatches(kw, haystackRaw, haystackLower)) {
         missingKeywords.push(kw);
       }
     }
@@ -505,5 +779,6 @@
     cleanText,
     firstText,
     titleCaseSlug,
+    safeHttpUrl,
   };
 })();
