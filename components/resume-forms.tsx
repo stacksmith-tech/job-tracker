@@ -16,6 +16,14 @@ export function ResumeUploadForm({ hasResume }: { hasResume: boolean }) {
     name: string;
     tooLarge: boolean;
   } | null>(null);
+  const [prevState, setPrevState] = useState(state);
+
+  if (state !== prevState) {
+    setPrevState(state);
+    if (!state.error) {
+      setSelectedFile(null);
+    }
+  }
 
   const errorMessage = selectedFile?.tooLarge
     ? "File exceeds the 5 MB limit. Choose a smaller PDF or .docx file."

@@ -31,12 +31,11 @@ export function ApplicationNotes({
   const addNote = addApplicationNote.bind(null, applicationId);
   const [state, action] = useActionState(addNote, {});
   const [body, setBody] = useState("");
-  const [prevTopId, setPrevTopId] = useState(notes[0]?.id ?? null);
+  const [prevState, setPrevState] = useState(state);
 
-  const currentTopId = notes[0]?.id ?? null;
-  if (currentTopId !== prevTopId) {
-    setPrevTopId(currentTopId);
-    if (currentTopId && !state.error) {
+  if (state !== prevState) {
+    setPrevState(state);
+    if (!state.error) {
       setBody("");
     }
   }
