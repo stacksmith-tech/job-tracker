@@ -94,9 +94,9 @@ function PasswordChecklist({
           }`}
         >
           {rule.met ? (
-            <Check className="size-3.5 shrink-0" />
+            <Check aria-hidden="true" className="size-3.5 shrink-0" />
           ) : (
-            <Circle className="size-3 shrink-0 opacity-60" />
+            <Circle aria-hidden="true" className="size-3 shrink-0 opacity-60" />
           )}
           <span>{rule.label}</span>
         </li>
@@ -204,6 +204,7 @@ export function SignUpForm({ next }: { next: string }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const fieldErrors = state.fieldErrors ?? {};
 
   return (
@@ -284,6 +285,8 @@ export function SignUpForm({ next }: { next: string }) {
           name="confirmPassword"
           autoComplete="new-password"
           placeholder="Re-enter your password"
+          value={confirmPassword}
+          onChange={setConfirmPassword}
           invalid={Boolean(fieldErrors.confirmPassword)}
           describedBy={
             fieldErrors.confirmPassword
@@ -385,6 +388,7 @@ export function ForgotPasswordForm() {
 export function ResetPasswordForm({ token }: { token: string }) {
   const [state, formAction, pending] = useActionState(resetPasswordAction, {});
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const fieldErrors = state.fieldErrors ?? {};
 
   return (
@@ -425,6 +429,8 @@ export function ResetPasswordForm({ token }: { token: string }) {
           name="confirmPassword"
           autoComplete="new-password"
           placeholder="Re-enter your new password"
+          value={confirmPassword}
+          onChange={setConfirmPassword}
           invalid={Boolean(fieldErrors.confirmPassword)}
           describedBy={
             fieldErrors.confirmPassword

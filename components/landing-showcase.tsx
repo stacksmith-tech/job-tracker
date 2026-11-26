@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BellRing,
   BookmarkPlus,
@@ -99,6 +99,15 @@ export function LandingShowcase() {
   const [rows, setRows] = useState(INITIAL_BOARD_ROWS);
   const [savedCompanies, setSavedCompanies] = useState<Record<string, boolean>>({});
   const [copiedDemo, setCopiedDemo] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   function cycleStage(company: string) {
     setRows((prev) =>
@@ -152,22 +161,36 @@ export function LandingShowcase() {
                   ["radar", "Follow-Up Radar", BellRing],
                   ["discover", "Skill Match", Compass],
                 ] as const
-              ).map(([id, label, Icon]) => {
+              ).map(([id, label, Icon], index, allTabs) => {
                 const active = tab === id;
                 return (
                   <button
                     key={id}
+                    id={`preview-tab-${id}`}
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    aria-controls={`preview-panel-${id}`}
+                    tabIndex={active ? 0 : -1}
                     onClick={() => setTab(id)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
+                    onKeyDown={(event) => {
+                      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") {
+                        return;
+                      }
+                      event.preventDefault();
+                      const delta = event.key === "ArrowRight" ? 1 : -1;
+                      const nextId =
+                        allTabs[(index + delta + allTabs.length) % allTabs.length]![0];
+                      setTab(nextId);
+                      document.getElementById(`preview-tab-${nextId}`)?.focus();
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${
                       active
                         ? "bg-white text-zinc-950 shadow-xs"
                         : "text-zinc-400 hover:text-zinc-100"
                     }`}
                   >
-                    <Icon className="size-3.5" />
+                    <Icon aria-hidden="true" className="size-3.5" />
                     <span>{label}</span>
                   </button>
                 );
@@ -184,7 +207,12 @@ export function LandingShowcase() {
           </div>
 
           {tab === "board" ? (
-            <div className="flex flex-col gap-2.5 animate-in fade-in duration-150">
+            <div
+              id="preview-panel-board"
+              role="tabpanel"
+              aria-labelledby="preview-tab-board"
+              className="flex flex-col gap-2.5 animate-in fade-in duration-150"
+            >
               {rows.map((item) => {
                 const style = STAGE_PILL[item.stage];
                 return (
@@ -206,8 +234,9 @@ export function LandingShowcase() {
                     <button
                       type="button"
                       onClick={() => cycleStage(item.company)}
+                      aria-label={`Cycle ${item.company} stage, currently ${item.stage}`}
                       title="Click to cycle stage"
-                      className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 transition-transform active:scale-95 ${style.pill}`}
+                      className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${style.pill}`}
                     >
                       <span className={`size-1.5 rounded-full ${style.dot}`} />
                       {item.stage}
@@ -219,7 +248,12 @@ export function LandingShowcase() {
           ) : null}
 
           {tab === "radar" ? (
-            <div className="flex flex-col gap-3 animate-in fade-in duration-150">
+            <div
+              id="preview-panel-radar"
+              role="tabpanel"
+              aria-labelledby="preview-tab-radar"
+              className="flex flex-col gap-3 animate-in fade-in duration-150"
+            >
               <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3.5 py-2.5">
                 <div className="flex items-center gap-2.5">
                   <CompanyAvatar company="Linear" url="https://linear.app" />
@@ -247,9 +281,15 @@ export function LandingShowcase() {
                     type="button"
                     onClick={() => {
                       setCopiedDemo(true);
-                      setTimeout(() => setCopiedDemo(false), 1800);
+                      if (copyTimerRef.current !== null) {
+                        window.clearTimeout(copyTimerRef.current);
+                      }
+                      copyTimerRef.current = window.setTimeout(
+                        () => setCopiedDemo(false),
+                        1800
+                      );
                     }}
-                    className="rounded-md border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-zinc-100 hover:bg-white/10"
+                    className="rounded-md border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[11px] font-medium text-zinc-100 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                   >
                     {copiedDemo ? "Copied!" : "Copy draft"}
                   </button>
@@ -265,7 +305,12 @@ export function LandingShowcase() {
           ) : null}
 
           {tab === "discover" ? (
-            <div className="flex flex-col gap-2.5 animate-in fade-in duration-150">
+            <div
+              id="preview-panel-discover"
+              role="tabpanel"
+              aria-labelledby="preview-tab-discover"
+              className="flex flex-col gap-2.5 animate-in fade-in duration-150"
+            >
               {DISCOVER_DEMO.map((job) => {
                 const isSaved = Boolean(savedCompanies[job.company]);
                 return (

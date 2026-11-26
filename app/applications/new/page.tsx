@@ -51,7 +51,7 @@ export default async function NewApplicationPage() {
         <CardHeader>
           <CardTitle>New application</CardTitle>
           <CardDescription>
-            Saved to your local Postgres database.
+            Saved privately to your account.
           </CardDescription>
         </CardHeader>
         <CardContent>

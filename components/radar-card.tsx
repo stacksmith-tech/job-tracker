@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import type { ApplicationStatus } from "@prisma/client";
 import {
@@ -98,11 +98,13 @@ export function RadarCard({
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [subject, setSubject] = useState(item.draft.subject);
   const [body, setBody] = useState(item.draft.body);
+  const [lastSyncedDraft, setLastSyncedDraft] = useState(item.draft);
   const [followUpDate, setFollowUpDate] = useState(item.followUpDateValue);
   const [lastSyncedDate, setLastSyncedDate] = useState(item.followUpDateValue);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const copyTimerRef = useRef<number | null>(null);
   const toast = useToast();
 
   if (lastSyncedDate !== item.followUpDateValue) {
@@ -110,13 +112,33 @@ export function RadarCard({
     setFollowUpDate(item.followUpDateValue);
   }
 
+  if (
+    lastSyncedDraft.subject !== item.draft.subject ||
+    lastSyncedDraft.body !== item.draft.body
+  ) {
+    setLastSyncedDraft(item.draft);
+    setSubject(item.draft.subject);
+    setBody(item.draft.body);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   async function handleCopy() {
     const fullText = `Subject: ${subject}\n\n${body}`;
     try {
       await navigator.clipboard.writeText(fullText);
       setCopied(true);
       toast.success("Follow-up email copied to clipboard");
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setError("Could not copy to clipboard.");
     }
@@ -224,6 +246,8 @@ export function RadarCard({
             type="button"
             variant={expanded ? "secondary" : "outline"}
             size="sm"
+            aria-expanded={expanded}
+            aria-controls={`draft-panel-${item.id}`}
             onClick={() => setExpanded((prev) => !prev)}
           >
             <Mail className="size-3.5" />
@@ -267,7 +291,10 @@ export function RadarCard({
       ) : null}
 
       {expanded ? (
-        <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3.5 animate-in fade-in slide-in-from-top-1 duration-200">
+        <div
+          id={`draft-panel-${item.id}`}
+          className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3.5 animate-in fade-in slide-in-from-top-1 duration-200"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-medium text-muted-foreground">
               Auto-generated follow-up email (personalized from your Profile)
@@ -343,7 +370,7 @@ export function RadarCard({
 
           <form
             action={handleDateSave}
-            className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5"
+            className="flex flex-col gap-2 border-t pt-2.5 sm:flex-row sm:items-center sm:justify-between"
           >
             <label
               htmlFor={`followup-${item.id}`}
@@ -358,7 +385,7 @@ export function RadarCard({
                 type="date"
                 value={followUpDate}
                 onChange={(event) => setFollowUpDate(event.target.value)}
-                className="h-7 w-full bg-background text-xs sm:w-40"
+                className="h-7 min-w-0 flex-1 bg-background text-xs sm:w-40 sm:flex-initial"
               />
               <Button
                 type="submit"

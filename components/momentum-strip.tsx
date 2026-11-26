@@ -34,7 +34,14 @@ export function MomentumStrip({ metrics }: { metrics: MomentumMetrics }) {
             <span className="font-normal text-muted-foreground">applied</span>
           </span>
         </div>
-        <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+        <div
+          role="progressbar"
+          aria-label="Weekly applications goal"
+          aria-valuenow={metrics.weeklyAppliedCount}
+          aria-valuemin={0}
+          aria-valuemax={metrics.weeklyGoal}
+          className="h-2 w-full overflow-hidden rounded-full bg-muted"
+        >
           <div
             style={{ width: `${Math.max(metrics.weeklyProgressPct, metrics.weeklyAppliedCount > 0 ? 8 : 0)}%` }}
             className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-sky-500 to-emerald-500 transition-all duration-500"

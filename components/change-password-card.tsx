@@ -19,6 +19,7 @@ function SecretField({
   value,
   onChange,
   invalid,
+  describedBy,
 }: {
   id: string;
   name: string;
@@ -27,6 +28,7 @@ function SecretField({
   value: string;
   onChange: (value: string) => void;
   invalid: boolean;
+  describedBy?: string;
 }) {
   const [visible, setVisible] = useState(false);
 
@@ -41,13 +43,14 @@ function SecretField({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         aria-invalid={invalid}
+        aria-describedby={describedBy}
         className="h-9 pr-10"
       />
       <button
         type="button"
         onClick={() => setVisible((prev) => !prev)}
         aria-label={visible ? "Hide password" : "Show password"}
-        className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+        className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
       </button>
@@ -60,6 +63,15 @@ export function ChangePasswordCard({ userEmail }: { userEmail: string }) {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [prevState, setPrevState] = useState(state);
+  if (state !== prevState) {
+    setPrevState(state);
+    if (state.success) {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    }
+  }
   const [emailStatus, setEmailStatus] = useState<{
     kind: "ok" | "err";
     text: string;
@@ -83,13 +95,7 @@ export function ChangePasswordCard({ userEmail }: { userEmail: string }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <form
-        action={async (formData) => {
-          formAction(formData);
-        }}
-        className="flex flex-col gap-3.5"
-        noValidate
-      >
+      <form action={formAction} className="flex flex-col gap-3.5" noValidate>
         {state.success ? (
           <p
             role="status"
@@ -118,9 +124,16 @@ export function ChangePasswordCard({ userEmail }: { userEmail: string }) {
             value={currentPassword}
             onChange={setCurrentPassword}
             invalid={Boolean(fieldErrors.currentPassword)}
+            describedBy={
+              fieldErrors.currentPassword ? "cp-current-error" : undefined
+            }
           />
           {fieldErrors.currentPassword ? (
-            <p role="alert" className="text-xs text-destructive">
+            <p
+              id="cp-current-error"
+              role="alert"
+              className="text-xs text-destructive"
+            >
               {fieldErrors.currentPassword}
             </p>
           ) : null}
@@ -136,8 +149,14 @@ export function ChangePasswordCard({ userEmail }: { userEmail: string }) {
             value={newPassword}
             onChange={setNewPassword}
             invalid={Boolean(fieldErrors.password)}
+            describedBy={
+              fieldErrors.password ? "cp-new-error cp-new-rules" : "cp-new-rules"
+            }
           />
-          <ul className="grid grid-cols-1 gap-1 pt-0.5 text-xs sm:grid-cols-2">
+          <ul
+            id="cp-new-rules"
+            className="grid grid-cols-1 gap-1 pt-0.5 text-xs sm:grid-cols-2"
+          >
             {rules.map((rule) => (
               <li
                 key={rule.id}
@@ -148,16 +167,19 @@ export function ChangePasswordCard({ userEmail }: { userEmail: string }) {
                 }`}
               >
                 {rule.met ? (
-                  <Check className="size-3.5 shrink-0" />
+                  <Check aria-hidden="true" className="size-3.5 shrink-0" />
                 ) : (
-                  <Circle className="size-3 shrink-0 opacity-60" />
+                  <Circle
+                    aria-hidden="true"
+                    className="size-3 shrink-0 opacity-60"
+                  />
                 )}
                 <span>{rule.label}</span>
               </li>
             ))}
           </ul>
           {fieldErrors.password ? (
-            <p role="alert" className="text-xs text-destructive">
+            <p id="cp-new-error" role="alert" className="text-xs text-destructive">
               {fieldErrors.password}
             </p>
           ) : null}
@@ -173,9 +195,16 @@ export function ChangePasswordCard({ userEmail }: { userEmail: string }) {
             value={confirmPassword}
             onChange={setConfirmPassword}
             invalid={Boolean(fieldErrors.confirmPassword)}
+            describedBy={
+              fieldErrors.confirmPassword ? "cp-confirm-error" : undefined
+            }
           />
           {fieldErrors.confirmPassword ? (
-            <p role="alert" className="text-xs text-destructive">
+            <p
+              id="cp-confirm-error"
+              role="alert"
+              className="text-xs text-destructive"
+            >
               {fieldErrors.confirmPassword}
             </p>
           ) : null}

@@ -34,11 +34,11 @@ import {
 export const dynamic = "force-dynamic";
 
 const STAGE_BAR_COLORS: Record<string, string> = {
-  WISHLIST: "bg-zinc-400",
-  APPLIED: "bg-zinc-700",
-  INTERVIEW: "bg-sky-600",
-  OFFER: "bg-emerald-600",
-  REJECTED: "bg-red-500/80",
+  WISHLIST: "bg-violet-500",
+  APPLIED: "bg-indigo-500",
+  INTERVIEW: "bg-sky-500",
+  OFFER: "bg-emerald-500",
+  REJECTED: "bg-rose-500/85",
 };
 
 function formatShortDate(date: Date | null): string | null {
@@ -227,7 +227,13 @@ export default async function PipelineRadarPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <div className="flex h-3 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              role="img"
+              aria-label={`Pipeline distribution: ${APPLICATION_STATUSES.map(
+                (status) => `${statusLabel(status)} ${metrics.stageCounts[status]}`
+              ).join(", ")}`}
+              className="flex h-3 w-full overflow-hidden rounded-full bg-muted"
+            >
               {APPLICATION_STATUSES.map((status) => {
                 const count = metrics.stageCounts[status];
                 if (count === 0) return null;

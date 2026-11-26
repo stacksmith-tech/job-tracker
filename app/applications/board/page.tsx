@@ -143,7 +143,11 @@ export default async function ApplicationsBoardPage({
   });
 
   return (
-    <main className="mx-auto flex w-full max-w-[90rem] flex-1 flex-col gap-4 px-4 pt-4 pb-24 sm:gap-6 sm:px-6 sm:pt-6 lg:pb-8">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="mx-auto flex w-full max-w-[90rem] flex-1 flex-col gap-4 px-4 pt-4 pb-24 outline-none sm:gap-6 sm:px-6 sm:pt-6 lg:pb-8"
+    >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">

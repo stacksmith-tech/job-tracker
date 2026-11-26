@@ -226,7 +226,7 @@ export default async function ApplicationDetailPage({
         <CardHeader>
           <CardTitle>Delete</CardTitle>
           <CardDescription>
-            Removes this application from the local database. This cannot be
+            Permanently removes this application and its notes. This cannot be
             undone.
           </CardDescription>
         </CardHeader>

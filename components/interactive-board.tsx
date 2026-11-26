@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ApplicationStatus } from "@prisma/client";
@@ -38,7 +38,12 @@ import {
   statusVariant,
 } from "@/lib/application-status";
 import { VisitLink } from "@/components/visit-link";
+import { postingUrl } from "@/lib/job-url";
 import { cn } from "@/lib/utils";
+
+const MAX_QUICK_NOTE_CHARS = 4000;
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export type BoardNoteItem = {
   id: string;
@@ -134,19 +139,72 @@ export function InteractiveBoard({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [noteBody, setNoteBody] = useState("");
   const [notePending, startNoteTransition] = useTransition();
+  const drawerRef = useRef<HTMLElement>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
   const selectedCard = selectedId
     ? (items.find((item) => item.id === selectedId) ?? null)
     : null;
+  const isDrawerOpen = Boolean(selectedCard);
+  const selectedPostingHref = selectedCard ? postingUrl(selectedCard.url) : null;
+
+  if (selectedId && !selectedCard) {
+    setSelectedId(null);
+    setNoteBody("");
+  }
+
+  function openDrawer(cardId: string) {
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    setNoteBody("");
+    setSelectedId(cardId);
+  }
+
+  function closeDrawer() {
+    setSelectedId(null);
+    setNoteBody("");
+  }
 
   useEffect(() => {
-    if (!selectedId) return;
+    if (!isDrawerOpen) {
+      previouslyFocusedRef.current?.focus();
+      previouslyFocusedRef.current = null;
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    drawerCloseRef.current?.focus();
+
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setSelectedId(null);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setSelectedId(null);
+        setNoteBody("");
+        return;
+      }
+      if (event.key === "Tab" && drawerRef.current) {
+        const focusables = Array.from(
+          drawerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
     }
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [selectedId]);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isDrawerOpen]);
 
   async function handleMove(card: BoardCardData, target: ApplicationStatus) {
     if (card.status === target) return;
@@ -369,8 +427,8 @@ export function InteractiveBoard({
                     />
                     <button
                       type="button"
-                      onClick={() => setSelectedId(card.id)}
-                      className="min-w-0 flex-1 text-left focus-visible:outline-none"
+                      onClick={() => openDrawer(card.id)}
+                      className="min-w-0 flex-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
                     >
                       <p
                         className="truncate font-semibold leading-snug group-hover:underline"
@@ -441,7 +499,7 @@ export function InteractiveBoard({
                       type="button"
                       variant="outline"
                       size="xs"
-                      onClick={() => setSelectedId(card.id)}
+                      onClick={() => openDrawer(card.id)}
                     >
                       Open
                     </Button>
@@ -495,17 +553,35 @@ export function InteractiveBoard({
           aria-label="Application stages"
           className="flex flex-wrap gap-1.5"
         >
-          {APPLICATION_STATUSES.map((status) => {
+          {APPLICATION_STATUSES.map((status, index) => {
             const selected = status === mobileStatus;
             return (
               <button
                 key={status}
+                id={`board-tab-${status}`}
                 type="button"
                 role="tab"
                 aria-selected={selected}
+                aria-controls={`board-tabpanel-${status}`}
+                tabIndex={selected ? 0 : -1}
                 onClick={() => setMobileStatus(status)}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") {
+                    return;
+                  }
+                  event.preventDefault();
+                  const delta = event.key === "ArrowRight" ? 1 : -1;
+                  const nextIndex =
+                    (index + delta + APPLICATION_STATUSES.length) %
+                    APPLICATION_STATUSES.length;
+                  const nextStatus = APPLICATION_STATUSES[nextIndex]!;
+                  setMobileStatus(nextStatus);
+                  document
+                    .getElementById(`board-tab-${nextStatus}`)
+                    ?.focus();
+                }}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   selected
                     ? "border-primary bg-primary text-primary-foreground"
                     : "bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -527,7 +603,13 @@ export function InteractiveBoard({
           })}
         </div>
 
-        {renderColumn(mobileStatus, false)}
+        <div
+          id={`board-tabpanel-${mobileStatus}`}
+          role="tabpanel"
+          aria-labelledby={`board-tab-${mobileStatus}`}
+        >
+          {renderColumn(mobileStatus, false)}
+        </div>
       </div>
 
       {/* Desktop: 5-column drag-and-drop Kanban board */}
@@ -544,13 +626,14 @@ export function InteractiveBoard({
         <div
           className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-xs animate-in fade-in duration-150"
           onClick={(event) => {
-            if (event.target === event.currentTarget) setSelectedId(null);
+            if (event.target === event.currentTarget) closeDrawer();
           }}
         >
           <aside
+            ref={drawerRef}
             role="dialog"
             aria-modal="true"
-            aria-label={`${selectedCard.company} details`}
+            aria-labelledby="board-drawer-title"
             className="flex h-full w-full max-w-md flex-col border-l bg-background shadow-2xl animate-in slide-in-from-right duration-200"
           >
             <header className="flex items-start justify-between gap-3 border-b p-4 sm:p-5">
@@ -561,7 +644,10 @@ export function InteractiveBoard({
                   size="lg"
                 />
                 <div className="min-w-0">
-                  <h2 className="truncate text-lg font-semibold tracking-tight">
+                  <h2
+                    id="board-drawer-title"
+                    className="truncate text-lg font-semibold tracking-tight"
+                  >
                     {selectedCard.company}
                   </h2>
                   <p className="truncate text-sm text-muted-foreground">
@@ -582,10 +668,11 @@ export function InteractiveBoard({
               </div>
 
               <Button
+                ref={drawerCloseRef}
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                onClick={() => setSelectedId(null)}
+                onClick={closeDrawer}
                 aria-label="Close drawer"
               >
                 <X className="size-4" />
@@ -595,9 +682,9 @@ export function InteractiveBoard({
             <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4 sm:p-5">
               {/* Quick links */}
               <div className="flex flex-wrap items-center gap-2">
-                {selectedCard.url ? (
+                {selectedPostingHref ? (
                   <a
-                    href={selectedCard.url}
+                    href={selectedPostingHref}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={buttonVariants({ variant: "outline", size: "sm" })}
@@ -628,9 +715,10 @@ export function InteractiveBoard({
                         <button
                           key={target}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => void handleMove(selectedCard, target)}
                           className={cn(
-                            "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                            "rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                             active
                               ? "border-primary bg-primary text-primary-foreground"
                               : "bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -650,21 +738,30 @@ export function InteractiveBoard({
                   <p className="text-xs font-medium text-muted-foreground">
                     Follow-up &amp; email draft
                   </p>
-                  <RadarCard item={selectedCard.radar} compact />
+                  <RadarCard
+                    key={`${selectedCard.id}-${selectedCard.status}`}
+                    item={selectedCard.radar}
+                    compact
+                  />
                 </div>
               ) : null}
 
               {/* Quick notes timeline */}
               <div className="flex flex-col gap-2.5">
-                <p className="text-xs font-medium text-muted-foreground">
+                <label
+                  htmlFor="board-quick-note"
+                  className="text-xs font-medium text-muted-foreground"
+                >
                   Notes ({selectedCard.notes.length})
-                </p>
+                </label>
                 <form
                   onSubmit={handleQuickNote}
                   className="flex flex-col gap-2"
                 >
                   <Textarea
+                    id="board-quick-note"
                     rows={3}
+                    maxLength={MAX_QUICK_NOTE_CHARS}
                     value={noteBody}
                     onChange={(event) => setNoteBody(event.target.value)}
                     placeholder="Add interview feedback, recruiter name, follow-up…"
@@ -690,7 +787,11 @@ export function InteractiveBoard({
                         key={note.id}
                         className="rounded-lg border bg-muted/30 p-2.5 text-xs"
                       >
-                        <time className="text-[11px] text-muted-foreground">
+                        <time
+                          dateTime={note.createdAt}
+                          suppressHydrationWarning
+                          className="text-[11px] text-muted-foreground"
+                        >
                           {new Date(note.createdAt).toLocaleString()}
                         </time>
                         <p className="mt-1 whitespace-pre-wrap text-sm">
@@ -724,7 +825,7 @@ export function InteractiveBoard({
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setSelectedId(null)}
+                onClick={closeDrawer}
               >
                 Close
               </Button>

@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -33,6 +34,7 @@ export function triggerOfferConfetti() {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
   const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
   canvas.style.position = "fixed";
   canvas.style.inset = "0";
   canvas.style.width = "100vw";
@@ -149,12 +151,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const api: ToastApi = {
-    show,
-    success: (message) => show(message, "success"),
-    error: (message) => show(message, "error"),
-    celebrate: (message) => show(message, "celebrate"),
-  };
+  const api = useMemo<ToastApi>(
+    () => ({
+      show,
+      success: (message) => show(message, "success"),
+      error: (message) => show(message, "error"),
+      celebrate: (message) => show(message, "celebrate"),
+    }),
+    [show]
+  );
 
   return (
     <ToastContext.Provider value={api}>
@@ -190,7 +195,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => dismiss(item.id)}
               aria-label="Dismiss notification"
-              className="ml-1 rounded-md p-0.5 opacity-60 transition-opacity hover:opacity-100"
+              className="ml-1 rounded-md p-0.5 opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="size-3.5" />
             </button>

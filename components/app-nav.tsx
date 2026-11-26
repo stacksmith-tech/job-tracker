@@ -61,14 +61,18 @@ export function AppNav({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState<UserTheme>(user.theme);
   const [savingTheme, startThemeTransition] = useTransition();
+  const headerRef = useRef<HTMLElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const desktopTriggerRef = useRef<HTMLButtonElement>(null);
+  const desktopMenuRef = useRef<HTMLDivElement>(null);
+  const mobileTriggerRef = useRef<HTMLButtonElement>(null);
 
   // Keep DOM class in sync with the signed-in user's saved theme preference.
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
 
-  // Close desktop profile dropdown on outside click or Escape.
+  // Close desktop profile dropdown on outside click or Escape, with arrow-key navigation.
   useEffect(() => {
     if (!desktopMenuOpen) return;
     function onPointerDown(event: MouseEvent) {
@@ -80,7 +84,36 @@ export function AppNav({
       }
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setDesktopMenuOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDesktopMenuOpen(false);
+        desktopTriggerRef.current?.focus();
+        return;
+      }
+      if (
+        event.key !== "ArrowDown" &&
+        event.key !== "ArrowUp" &&
+        event.key !== "Home" &&
+        event.key !== "End"
+      ) {
+        return;
+      }
+      const items = desktopMenuRef.current?.querySelectorAll<HTMLElement>(
+        '[role="menuitem"], [role="menuitemcheckbox"]'
+      );
+      if (!items || items.length === 0) return;
+      event.preventDefault();
+      const list = Array.from(items);
+      const currentIdx = list.indexOf(document.activeElement as HTMLElement);
+      if (event.key === "Home") {
+        list[0]?.focus();
+      } else if (event.key === "End") {
+        list[list.length - 1]?.focus();
+      } else if (event.key === "ArrowDown") {
+        list[(currentIdx + 1) % list.length]?.focus();
+      } else if (event.key === "ArrowUp") {
+        list[(currentIdx - 1 + list.length) % list.length]?.focus();
+      }
     }
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -89,6 +122,32 @@ export function AppNav({
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [desktopMenuOpen]);
+
+  // Close mobile profile drawer on outside click or Escape.
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    function onPointerDown(event: MouseEvent) {
+      if (
+        headerRef.current &&
+        !headerRef.current.contains(event.target as Node)
+      ) {
+        setMobileMenuOpen(false);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileMenuOpen(false);
+        mobileTriggerRef.current?.focus();
+      }
+    }
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   function handleToggleTheme() {
     const next: UserTheme = theme === "dark" ? "light" : "dark";
@@ -109,23 +168,30 @@ export function AppNav({
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85"
+      >
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
           <Link
             href="/applications"
-            className="shrink-0 text-sm font-semibold tracking-tight"
+            className="shrink-0 rounded-md text-sm font-semibold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Job Tracker
           </Link>
 
           {/* Desktop primary tabs */}
-          <nav className="hidden items-center gap-1 lg:flex">
+          <nav
+            aria-label="Primary navigation"
+            className="hidden items-center gap-1 lg:flex"
+          >
             {PRIMARY_TABS.map((tab) => {
               const active = isActive(pathname, tab.href, tab.exact);
               return (
                 <Link
                   key={tab.href}
                   href={tab.href}
+                  aria-current={active ? "page" : undefined}
                   className={cn(
                     buttonVariants({
                       variant: active ? "secondary" : "ghost",
@@ -138,6 +204,7 @@ export function AppNav({
                   {tab.href === "/applications/radar" && radarCount > 0 ? (
                     <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">
                       {radarCount}
+                      <span className="sr-only"> follow-ups due</span>
                     </span>
                   ) : null}
                 </Link>
@@ -157,10 +224,12 @@ export function AppNav({
 
             <div className="relative" ref={dropdownRef}>
               <button
+                ref={desktopTriggerRef}
                 type="button"
                 onClick={() => setDesktopMenuOpen((prev) => !prev)}
                 aria-expanded={desktopMenuOpen}
                 aria-haspopup="menu"
+                aria-controls="desktop-profile-menu"
                 className="inline-flex items-center gap-2 rounded-full border bg-muted/40 py-1 pr-2.5 pl-1 text-xs transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="flex size-6 items-center justify-center rounded-full bg-primary text-[11px] font-medium text-primary-foreground">
@@ -170,6 +239,7 @@ export function AppNav({
                   {user.name?.trim() || user.email}
                 </span>
                 <ChevronDown
+                  aria-hidden="true"
                   className={cn(
                     "size-3.5 text-muted-foreground transition-transform",
                     desktopMenuOpen && "rotate-180"
@@ -179,7 +249,10 @@ export function AppNav({
 
               {desktopMenuOpen ? (
                 <div
+                  id="desktop-profile-menu"
+                  ref={desktopMenuRef}
                   role="menu"
+                  aria-label="Account menu"
                   className="absolute right-0 mt-2 w-60 origin-top-right rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg ring-1 ring-foreground/5 animate-in fade-in zoom-in-95 duration-150"
                 >
                   <div className="border-b px-2.5 py-2">
@@ -197,9 +270,14 @@ export function AppNav({
                     <Link
                       href="/settings/resume"
                       role="menuitem"
+                      aria-current={
+                        isActive(pathname, "/settings/resume", false)
+                          ? "page"
+                          : undefined
+                      }
                       onClick={() => setDesktopMenuOpen(false)}
                       className={cn(
-                        "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-muted",
+                        "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         isActive(pathname, "/settings/resume", false) &&
                           "bg-muted font-medium"
                       )}
@@ -211,9 +289,14 @@ export function AppNav({
                     <Link
                       href="/settings/profile"
                       role="menuitem"
+                      aria-current={
+                        isActive(pathname, "/settings/profile", false)
+                          ? "page"
+                          : undefined
+                      }
                       onClick={() => setDesktopMenuOpen(false)}
                       className={cn(
-                        "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-muted",
+                        "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         isActive(pathname, "/settings/profile", false) &&
                           "bg-muted font-medium"
                       )}
@@ -224,10 +307,11 @@ export function AppNav({
 
                     <button
                       type="button"
-                      role="menuitem"
+                      role="menuitemcheckbox"
+                      aria-checked={isDark}
                       disabled={savingTheme}
                       onClick={handleToggleTheme}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted disabled:opacity-60"
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                     >
                       <span className="flex items-center gap-2">
                         {isDark ? (
@@ -255,7 +339,7 @@ export function AppNav({
                       <button
                         type="submit"
                         role="menuitem"
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <LogOut className="size-4" />
                         <span>Sign out</span>
@@ -277,19 +361,26 @@ export function AppNav({
               <span>Add</span>
             </Link>
             <button
+              ref={mobileTriggerRef}
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-expanded={mobileMenuOpen}
-              aria-label={mobileMenuOpen ? "Close profile menu" : "Open profile menu"}
-              className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 py-1 pr-2 pl-1 text-xs font-medium"
+              aria-controls="mobile-profile-drawer"
+              aria-label={
+                mobileMenuOpen ? "Close profile menu" : "Open profile menu"
+              }
+              className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 py-1 pr-2 pl-1 text-xs font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="flex size-6 items-center justify-center rounded-full bg-primary text-[11px] font-medium text-primary-foreground">
                 {user.initials}
               </span>
               {mobileMenuOpen ? (
-                <X className="size-3.5 text-muted-foreground" />
+                <X aria-hidden="true" className="size-3.5 text-muted-foreground" />
               ) : (
-                <ChevronDown className="size-3.5 text-muted-foreground" />
+                <ChevronDown
+                  aria-hidden="true"
+                  className="size-3.5 text-muted-foreground"
+                />
               )}
             </button>
           </div>
@@ -297,7 +388,10 @@ export function AppNav({
 
         {/* Mobile & tablet profile dropdown drawer */}
         {mobileMenuOpen ? (
-          <div className="border-t bg-background px-4 py-3 animate-in fade-in slide-in-from-top-1 duration-150 lg:hidden">
+          <div
+            id="mobile-profile-drawer"
+            className="border-t bg-background px-4 py-3 animate-in fade-in slide-in-from-top-1 duration-150 lg:hidden"
+          >
             <div className="mx-auto flex max-w-6xl flex-col gap-2">
               <div className="flex items-center gap-2.5 rounded-lg border bg-muted/40 px-3 py-2">
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground">
@@ -318,6 +412,11 @@ export function AppNav({
               <div className="grid grid-cols-2 gap-2">
                 <Link
                   href="/settings/resume"
+                  aria-current={
+                    isActive(pathname, "/settings/resume", false)
+                      ? "page"
+                      : undefined
+                  }
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
                     buttonVariants({
@@ -334,6 +433,11 @@ export function AppNav({
                 </Link>
                 <Link
                   href="/settings/profile"
+                  aria-current={
+                    isActive(pathname, "/settings/profile", false)
+                      ? "page"
+                      : undefined
+                  }
                   onClick={() => setMobileMenuOpen(false)}
                   className={cn(
                     buttonVariants({
@@ -353,6 +457,7 @@ export function AppNav({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  aria-pressed={isDark}
                   disabled={savingTheme}
                   onClick={handleToggleTheme}
                   className={cn(
@@ -390,7 +495,7 @@ export function AppNav({
       {/* Mobile & tablet bottom tab bar */}
       <nav
         aria-label="Primary navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85 lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/85 lg:hidden"
       >
         <div className="mx-auto grid max-w-xl grid-cols-4 px-1 py-1.5">
           {PRIMARY_TABS.map((tab) => {
@@ -400,19 +505,21 @@ export function AppNav({
               <Link
                 key={tab.href}
                 href={tab.href}
+                aria-current={active ? "page" : undefined}
                 onClick={() => setMobileMenuOpen(false)}
                 className={cn(
-                  "relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors",
+                  "relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active
                     ? "bg-muted text-foreground"
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 <span className="relative">
-                  <Icon className="size-4" />
+                  <Icon aria-hidden="true" className="size-4" />
                   {tab.href === "/applications/radar" && radarCount > 0 ? (
                     <span className="absolute -top-1.5 -right-2.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">
                       {radarCount}
+                      <span className="sr-only"> follow-ups due</span>
                     </span>
                   ) : null}
                 </span>

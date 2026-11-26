@@ -1,16 +1,39 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { parseResume, saveProfile } from "@/app/actions/profile";
 import { SubmitButton } from "@/components/submit-button";
+import { useToast } from "@/components/toast-provider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { ParsedProfile } from "@/lib/resume-profile";
 import { emptyParsedProfile } from "@/lib/resume-profile";
 
-function skillsToInput(skills: string[] | null | undefined) {
-  return (skills ?? []).join(", ");
+type ProfileFormValues = {
+  fullName: string;
+  headline: string;
+  email: string;
+  phone: string;
+  location: string;
+  linkedinUrl: string;
+  githubUrl: string;
+  skills: string;
+  summary: string;
+};
+
+function toFormValues(profile: ParsedProfile): ProfileFormValues {
+  return {
+    fullName: profile.fullName ?? "",
+    headline: profile.headline ?? "",
+    email: profile.email ?? "",
+    phone: profile.phone ?? "",
+    location: profile.location ?? "",
+    linkedinUrl: profile.linkedinUrl ?? "",
+    githubUrl: profile.githubUrl ?? "",
+    skills: (profile.skills ?? []).join(", "),
+    summary: profile.summary ?? "",
+  };
 }
 
 function fromSaved(profile: {
@@ -57,10 +80,42 @@ export function ProfileForm({
 }) {
   const [parseState, parseAction] = useActionState(parseResume, {});
   const [saveState, saveAction] = useActionState(saveProfile, {});
-  const values = parseState.suggestions ?? fromSaved(saved);
-  const formKey = parseState.suggestions
-    ? `parsed:${values.email ?? ""}:${values.fullName ?? ""}:${values.skills.join(",")}`
-    : "saved";
+  const toast = useToast();
+
+  const [fields, setFields] = useState<ProfileFormValues>(() =>
+    toFormValues(fromSaved(saved))
+  );
+  const [showParsedNotice, setShowParsedNotice] = useState(false);
+
+  const [prevSuggestions, setPrevSuggestions] = useState(parseState.suggestions);
+  if (parseState.suggestions && parseState.suggestions !== prevSuggestions) {
+    setPrevSuggestions(parseState.suggestions);
+    setFields(toFormValues(parseState.suggestions));
+    setShowParsedNotice(true);
+  }
+
+  const [prevSaveState, setPrevSaveState] = useState(saveState);
+  if (saveState !== prevSaveState) {
+    setPrevSaveState(saveState);
+    if (saveState.saved) {
+      setShowParsedNotice(false);
+    }
+  }
+
+  useEffect(() => {
+    if (saveState.saved) {
+      toast.success("Profile saved");
+    } else if (saveState.error) {
+      toast.error(saveState.error);
+    }
+  }, [saveState, toast]);
+
+  function updateField<K extends keyof ProfileFormValues>(
+    key: K,
+    value: string
+  ) {
+    setFields((prev) => ({ ...prev, [key]: value }));
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -92,7 +147,7 @@ export function ProfileForm({
         </p>
       ) : null}
 
-      {parseState.suggestions ? (
+      {showParsedNotice ? (
         <p
           role="status"
           className="rounded-lg border bg-muted/40 px-3 py-2 text-sm"
@@ -111,57 +166,79 @@ export function ProfileForm({
       ) : null}
 
       {saveState.saved ? (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p
+          role="status"
+          className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300"
+        >
           Profile saved.
         </p>
       ) : null}
 
-      <form action={saveAction} key={formKey} className="flex flex-col gap-4">
+      <form action={saveAction} className="flex flex-col gap-4">
         <Field
           id="fullName"
           label="Full name"
-          defaultValue={values.fullName}
+          autoComplete="name"
+          value={fields.fullName}
+          onChange={(val) => updateField("fullName", val)}
         />
         <Field
           id="headline"
           label="Headline"
-          defaultValue={values.headline}
+          value={fields.headline}
+          onChange={(val) => updateField("headline", val)}
           placeholder="Software Engineer"
         />
         <Field
           id="email"
           label="Email"
           type="email"
-          defaultValue={values.email}
+          autoComplete="email"
+          value={fields.email}
+          onChange={(val) => updateField("email", val)}
         />
-        <Field id="phone" label="Phone" defaultValue={values.phone} />
+        <Field
+          id="phone"
+          label="Phone"
+          type="tel"
+          autoComplete="tel"
+          value={fields.phone}
+          onChange={(val) => updateField("phone", val)}
+        />
         <Field
           id="location"
           label="Location"
-          defaultValue={values.location}
+          value={fields.location}
+          onChange={(val) => updateField("location", val)}
           placeholder="Seattle, WA"
         />
         <Field
           id="linkedinUrl"
           label="LinkedIn"
           type="url"
-          defaultValue={values.linkedinUrl}
+          value={fields.linkedinUrl}
+          onChange={(val) => updateField("linkedinUrl", val)}
+          placeholder="https://linkedin.com/in/your-handle"
         />
         <Field
           id="githubUrl"
           label="GitHub"
           type="url"
-          defaultValue={values.githubUrl}
+          value={fields.githubUrl}
+          onChange={(val) => updateField("githubUrl", val)}
+          placeholder="https://github.com/your-handle"
         />
         <div className="flex flex-col gap-2">
           <Label htmlFor="skills">Skills</Label>
           <Input
             id="skills"
             name="skills"
-            defaultValue={skillsToInput(values.skills)}
+            value={fields.skills}
+            onChange={(event) => updateField("skills", event.target.value)}
             placeholder="TypeScript, React, PostgreSQL"
+            aria-describedby="skills-help"
           />
-          <p className="text-xs text-muted-foreground">
+          <p id="skills-help" className="text-xs text-muted-foreground">
             Comma-separated. Parsed from a Skills heading when present.
           </p>
         </div>
@@ -170,7 +247,8 @@ export function ProfileForm({
           <Textarea
             id="summary"
             name="summary"
-            defaultValue={values.summary ?? ""}
+            value={fields.summary}
+            onChange={(event) => updateField("summary", event.target.value)}
             placeholder="Short professional summary"
           />
         </div>
@@ -185,15 +263,19 @@ export function ProfileForm({
 function Field({
   id,
   label,
-  defaultValue,
+  value,
+  onChange,
   type = "text",
   placeholder,
+  autoComplete,
 }: {
   id: string;
   label: string;
-  defaultValue: string | null;
+  value: string;
+  onChange: (value: string) => void;
   type?: string;
   placeholder?: string;
+  autoComplete?: string;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -202,7 +284,9 @@ function Field({
         id={id}
         name={id}
         type={type}
-        defaultValue={defaultValue ?? ""}
+        autoComplete={autoComplete}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
       />
     </div>

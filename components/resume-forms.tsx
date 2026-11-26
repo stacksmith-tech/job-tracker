@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { deleteResume, uploadResume } from "@/app/actions/resumes";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
@@ -8,18 +8,28 @@ import { Label } from "@/components/ui/label";
 
 const ACCEPT =
   ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const MAX_CLIENT_BYTES = 5 * 1024 * 1024;
 
 export function ResumeUploadForm({ hasResume }: { hasResume: boolean }) {
   const [state, action] = useActionState(uploadResume, {});
+  const [selectedFile, setSelectedFile] = useState<{
+    name: string;
+    tooLarge: boolean;
+  } | null>(null);
+
+  const errorMessage = selectedFile?.tooLarge
+    ? "File exceeds the 5 MB limit. Choose a smaller PDF or .docx file."
+    : state.error;
 
   return (
     <form action={action} className="flex flex-col gap-3">
-      {state.error ? (
+      {errorMessage ? (
         <p
+          id="resume-file-error"
           role="alert"
           className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
         >
-          {state.error}
+          {errorMessage}
         </p>
       ) : null}
       <div className="flex flex-col gap-2">
@@ -30,13 +40,31 @@ export function ResumeUploadForm({ hasResume }: { hasResume: boolean }) {
           type="file"
           accept={ACCEPT}
           required
+          aria-invalid={Boolean(errorMessage)}
+          aria-describedby={
+            errorMessage ? "resume-file-error resume-file-help" : "resume-file-help"
+          }
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (!file) {
+              setSelectedFile(null);
+              return;
+            }
+            setSelectedFile({
+              name: file.name,
+              tooLarge: file.size > MAX_CLIENT_BYTES,
+            });
+          }}
         />
-        <p className="text-xs text-muted-foreground">
+        <p id="resume-file-help" className="text-xs text-muted-foreground">
           PDF or Word (.docx), 5 MB max. .doc is not supported.
         </p>
       </div>
       <div>
-        <SubmitButton pendingLabel="Uploading…">
+        <SubmitButton
+          pendingLabel="Uploading…"
+          disabled={!selectedFile || selectedFile.tooLarge}
+        >
           {hasResume ? "Replace file" : "Upload resume"}
         </SubmitButton>
       </div>

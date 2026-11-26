@@ -31,6 +31,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { FeedSourceFilter } from "@/lib/job-feeds";
 import type { JobSource, ScoredJob } from "@/lib/job-matcher";
+import { postingUrl } from "@/lib/job-url";
 
 const POPULAR_BOARDS = [
   "stripe",
@@ -105,17 +106,23 @@ function JobResultCard({
   hasProfileCriteria: boolean;
 }) {
   const [savedId, setSavedId] = useState<string | null>(job.trackedApplicationId);
+  const [prevTrackedId, setPrevTrackedId] = useState(job.trackedApplicationId);
+  if (prevTrackedId !== job.trackedApplicationId) {
+    setPrevTrackedId(job.trackedApplicationId);
+    setSavedId(job.trackedApplicationId);
+  }
   const [savedStatus, setSavedStatus] = useState<"WISHLIST" | "APPLIED" | null>(
     null
   );
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const toast = useToast();
+  const safePostingUrl = postingUrl(job.url);
 
   function handleSave(status: "WISHLIST" | "APPLIED", openPosting: boolean) {
     setError(null);
-    if (openPosting && job.url) {
-      window.open(job.url, "_blank", "noopener,noreferrer");
+    if (openPosting && safePostingUrl) {
+      window.open(safePostingUrl, "_blank", "noopener,noreferrer");
     }
     startTransition(async () => {
       const result = await saveDiscoveredJob({
@@ -226,15 +233,17 @@ function JobResultCard({
               </Button>
             </>
           )}
-          <a
-            href={job.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-          >
-            Posting
-            <ExternalLink className="size-3.5" />
-          </a>
+          {safePostingUrl ? (
+            <a
+              href={safePostingUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              Posting
+              <ExternalLink className="size-3.5" />
+            </a>
+          ) : null}
         </div>
       </div>
 
@@ -318,8 +327,43 @@ export function DiscoverFeed({
   const [isNavigating, startTransition] = useTransition();
   const [isWatchPending, startWatchTransition] = useTransition();
 
+  // Keep filter controls synchronized when URL changes via browser Back/Forward.
+  const [prevUrlState, setPrevUrlState] = useState({
+    initialQuery,
+    initialSource,
+    initialLocation,
+    initialBoard,
+    initialRemoteOnly,
+    initialSort,
+  });
+  if (
+    prevUrlState.initialQuery !== initialQuery ||
+    prevUrlState.initialSource !== initialSource ||
+    prevUrlState.initialLocation !== initialLocation ||
+    prevUrlState.initialBoard !== initialBoard ||
+    prevUrlState.initialRemoteOnly !== initialRemoteOnly ||
+    prevUrlState.initialSort !== initialSort
+  ) {
+    setPrevUrlState({
+      initialQuery,
+      initialSource,
+      initialLocation,
+      initialBoard,
+      initialRemoteOnly,
+      initialSort,
+    });
+    setQuery(initialQuery);
+    setSource(initialSource);
+    setLocation(initialLocation);
+    setBoard(initialBoard);
+    setRemoteOnly(initialRemoteOnly);
+    setSort(initialSort);
+  }
+
   const sourceMenuRef = useRef<HTMLDivElement | null>(null);
+  const sourceTriggerRef = useRef<HTMLButtonElement | null>(null);
   const locationMenuRef = useRef<HTMLDivElement | null>(null);
+  const locationTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -342,7 +386,14 @@ export function DiscoverFeed({
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        event.preventDefault();
+        const closing = openMenu;
         setOpenMenu(null);
+        if (closing === "source") {
+          sourceTriggerRef.current?.focus();
+        } else if (closing === "location") {
+          locationTriggerRef.current?.focus();
+        }
       }
     }
     document.addEventListener("mousedown", onPointerDown);
@@ -493,8 +544,13 @@ export function DiscoverFeed({
           {/* Search input */}
           <div className="flex items-center gap-2 lg:min-w-0 lg:flex-1">
             <div className="relative min-w-0 flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              />
               <Input
+                type="search"
+                aria-label="Search jobs by role, skill, or company"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Role, skill, or company (e.g. React, Backend, Stripe)…"
@@ -511,19 +567,25 @@ export function DiscoverFeed({
             {/* Source Dropdown */}
             <div ref={sourceMenuRef} className="relative">
               <button
+                ref={sourceTriggerRef}
                 type="button"
                 aria-haspopup="listbox"
                 aria-expanded={openMenu === "source"}
+                aria-controls="discover-source-menu"
                 onClick={() =>
                   setOpenMenu((prev) => (prev === "source" ? null : "source"))
                 }
-                className="flex h-8 w-full items-center justify-between gap-2 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/60 lg:min-w-44"
+                className="flex h-8 w-full items-center justify-between gap-2 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:min-w-44"
               >
                 <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-                  <Layers className="size-3.5 shrink-0 text-muted-foreground" />
+                  <Layers
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
                   <span className="truncate">{activeSourceLabel}</span>
                 </span>
                 <ChevronDown
+                  aria-hidden="true"
                   className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${
                     openMenu === "source" ? "rotate-180" : ""
                   }`}
@@ -532,14 +594,17 @@ export function DiscoverFeed({
 
               {openMenu === "source" ? (
                 <div
-                  role="listbox"
-                  aria-label="Job source"
-                  className="animate-fade-in absolute left-0 z-30 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg"
+                  id="discover-source-menu"
+                  className="animate-in fade-in duration-150 absolute left-0 z-30 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg"
                 >
                   <div className="px-2 py-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
                     Job Feeds
                   </div>
-                  <div className="flex flex-col gap-0.5">
+                  <div
+                    role="listbox"
+                    aria-label="Job source"
+                    className="flex flex-col gap-0.5"
+                  >
                     {sourceOptions.map((opt) => {
                       const active = source === opt.key;
                       return (
@@ -555,7 +620,7 @@ export function DiscoverFeed({
                               navigateWith({ source: opt.key });
                             }
                           }}
-                          className={`flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                          className={`flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             active
                               ? "bg-primary/10 text-foreground"
                               : "hover:bg-muted"
@@ -598,25 +663,34 @@ export function DiscoverFeed({
             {/* City / Location Dropdown */}
             <div ref={locationMenuRef} className="relative">
               <button
+                ref={locationTriggerRef}
                 type="button"
-                aria-haspopup="listbox"
+                aria-haspopup="dialog"
                 aria-expanded={openMenu === "location"}
+                aria-controls="discover-location-menu"
                 onClick={() =>
                   setOpenMenu((prev) =>
                     prev === "location" ? null : "location"
                   )
                 }
-                className="flex h-8 w-full items-center justify-between gap-2 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/60 lg:min-w-44"
+                className="flex h-8 w-full items-center justify-between gap-2 rounded-lg border bg-background px-2.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:min-w-44"
               >
                 <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
                   {location.toLowerCase() === "remote" ? (
-                    <Globe2 className="size-3.5 shrink-0 text-emerald-600" />
+                    <Globe2
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 text-emerald-600"
+                    />
                   ) : (
-                    <MapPin className="size-3.5 shrink-0 text-muted-foreground" />
+                    <MapPin
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                    />
                   )}
                   <span className="truncate">{activeLocationLabel}</span>
                 </span>
                 <ChevronDown
+                  aria-hidden="true"
                   className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${
                     openMenu === "location" ? "rotate-180" : ""
                   }`}
@@ -625,13 +699,15 @@ export function DiscoverFeed({
 
               {openMenu === "location" ? (
                 <div
-                  role="listbox"
-                  aria-label="City or location"
-                  className="animate-fade-in absolute right-0 z-30 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg sm:left-0 sm:right-auto lg:right-0 lg:left-auto"
+                  id="discover-location-menu"
+                  role="dialog"
+                  aria-label="Filter by city or location"
+                  className="animate-in fade-in duration-150 absolute right-0 z-30 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg sm:left-0 sm:right-auto lg:right-0 lg:left-auto"
                 >
                   {/* Custom city input */}
                   <div className="mb-1.5 flex items-center gap-1.5 border-b pb-2">
                     <Input
+                      aria-label="Custom city or state"
                       value={customCityInput}
                       onChange={(event) => setCustomCityInput(event.target.value)}
                       onKeyDown={(event) => {
@@ -663,7 +739,11 @@ export function DiscoverFeed({
                     </Button>
                   </div>
 
-                  <div className="max-h-64 overflow-y-auto pr-0.5">
+                  <div
+                    role="listbox"
+                    aria-label="Preset locations"
+                    className="max-h-64 overflow-y-auto pr-0.5"
+                  >
                     {cleanProfileLocation && !profileMatchesPreset ? (
                       <button
                         type="button"
@@ -727,8 +807,17 @@ export function DiscoverFeed({
           <div className="flex flex-col gap-2.5 rounded-lg border bg-muted/30 p-3">
             <div className="flex flex-wrap items-center gap-2">
               <Input
+                aria-label="Company slug to watch"
                 value={watchInput}
                 onChange={(event) => setWatchInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    if (watchInput.trim() && !isWatchPending) {
+                      handleAddWatch(watchInput);
+                    }
+                  }
+                }}
                 placeholder="Add company slug to watch (e.g. stripe, figma, linear)…"
                 className="max-w-sm bg-background"
               />
@@ -799,6 +888,7 @@ export function DiscoverFeed({
           <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3">
             <div className="flex flex-wrap items-center gap-2">
               <Input
+                aria-label="Company job board slug"
                 value={board}
                 onChange={(event) => setBoard(event.target.value)}
                 placeholder="Greenhouse / Lever / Ashby slug (e.g. stripe, figma, discord)"
@@ -911,11 +1001,12 @@ export function DiscoverFeed({
             <span className="text-muted-foreground">Sort by:</span>
             <button
               type="button"
+              aria-pressed={sort === "match"}
               onClick={() => {
                 setSort("match");
                 navigateWith({ sort: "match" });
               }}
-              className={`rounded-md px-2 py-1 font-medium ${
+              className={`rounded-md px-2 py-1 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 sort === "match"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-muted"
@@ -925,11 +1016,12 @@ export function DiscoverFeed({
             </button>
             <button
               type="button"
+              aria-pressed={sort === "newest"}
               onClick={() => {
                 setSort("newest");
                 navigateWith({ sort: "newest" });
               }}
-              className={`rounded-md px-2 py-1 font-medium ${
+              className={`rounded-md px-2 py-1 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 sort === "newest"
                   ? "bg-primary text-primary-foreground"
                   : "text-muted-foreground hover:bg-muted"
@@ -941,7 +1033,10 @@ export function DiscoverFeed({
         </div>
       </form>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+      <div
+        aria-live="polite"
+        className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"
+      >
         <span>
           Showing <strong className="text-foreground">{jobs.length}</strong>{" "}
           {jobs.length === 1 ? "matching role" : "matching roles"}
@@ -952,10 +1047,20 @@ export function DiscoverFeed({
             </>
           ) : null}
         </span>
+        {isNavigating ? (
+          <span className="text-xs text-muted-foreground">
+            Updating results…
+          </span>
+        ) : null}
       </div>
 
       {jobs.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-14 text-center">
+        <div
+          aria-busy={isNavigating}
+          className={`flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed py-14 text-center transition-opacity ${
+            isNavigating ? "opacity-60" : ""
+          }`}
+        >
           <p className="font-medium">No matching jobs found</p>
           <p className="max-w-md text-sm text-muted-foreground">
             {location.trim() && remoteOnly
@@ -964,7 +1069,12 @@ export function DiscoverFeed({
           </p>
         </div>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div
+          aria-busy={isNavigating}
+          className={`flex flex-col gap-3 transition-opacity ${
+            isNavigating ? "pointer-events-none opacity-60" : ""
+          }`}
+        >
           {jobs.map((job) => (
             <JobResultCard
               key={job.externalId}

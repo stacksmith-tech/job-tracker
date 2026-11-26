@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import {
   Download,
   FileSpreadsheet,
@@ -12,11 +12,20 @@ import { importApplications } from "@/app/actions/import-applications";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SubmitButton } from "@/components/submit-button";
 import { useToast } from "@/components/toast-provider";
+import { cn } from "@/lib/utils";
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function ImportCsvForm() {
   const [state, action] = useActionState(importApplications, {});
   const [open, setOpen] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
   const hasResult =
@@ -25,29 +34,85 @@ export function ImportCsvForm() {
     state.skipped != null ||
     (state.errors && state.errors.length > 0);
 
+  function closeDialog() {
+    setOpen(false);
+    setIsDraggingFile(false);
+  }
+
   useEffect(() => {
     if (!open) return;
+    const trigger = triggerRef.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeRef.current?.focus();
+
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+        setIsDraggingFile(false);
+        return;
+      }
+      if (event.key === "Tab" && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
     }
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      trigger?.focus();
+    };
   }, [open]);
+
+  const [prevState, setPrevState] = useState(state);
+  if (prevState !== state) {
+    setPrevState(state);
+    if (!state.error && (state.created != null || state.updated != null)) {
+      setFileName(null);
+    }
+  }
 
   useEffect(() => {
     if (state.error) {
       toast.error(state.error);
     } else if (state.created != null || state.updated != null) {
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
       toast.success(
         `CSV imported: ${state.created ?? 0} created, ${state.updated ?? 0} updated`
       );
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
+  }, [state, toast]);
+
+  function handleDrop(event: React.DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setIsDraggingFile(false);
+    const file = event.dataTransfer.files?.[0];
+    if (!file || !fileInputRef.current) return;
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    fileInputRef.current.files = transfer.files;
+    setFileName(file.name);
+  }
 
   return (
     <>
       <Button
+        ref={triggerRef}
         type="button"
         variant="outline"
         size="sm"
@@ -61,14 +126,15 @@ export function ImportCsvForm() {
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-150"
           onClick={(event) => {
-            if (event.target === event.currentTarget) setOpen(false);
+            if (event.target === event.currentTarget) closeDialog();
           }}
         >
           <div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="csv-dialog-title"
-            className="flex w-full max-w-md flex-col gap-4 rounded-2xl border bg-background p-5 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+            className="flex max-h-[90dvh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-2xl border bg-background p-5 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -84,10 +150,11 @@ export function ImportCsvForm() {
                 </p>
               </div>
               <Button
+                ref={closeRef}
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                onClick={() => setOpen(false)}
+                onClick={closeDialog}
                 aria-label="Close CSV dialog"
               >
                 <X className="size-4" />
@@ -95,15 +162,27 @@ export function ImportCsvForm() {
             </div>
 
             <form action={action} className="flex flex-col gap-3">
-              <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed bg-muted/30 px-4 py-6 text-center transition-colors hover:border-foreground/30 hover:bg-muted/50">
+              <label
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setIsDraggingFile(true);
+                }}
+                onDragLeave={() => setIsDraggingFile(false)}
+                onDrop={handleDrop}
+                className={cn(
+                  "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed bg-muted/30 px-4 py-6 text-center transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50 hover:border-foreground/30 hover:bg-muted/50",
+                  isDraggingFile && "border-primary bg-primary/5"
+                )}
+              >
                 <FileUp className="size-5 text-muted-foreground" />
-                <span className="text-sm font-medium">
-                  {fileName ?? "Choose a .csv file to upload"}
+                <span className="max-w-full truncate text-sm font-medium">
+                  {fileName ?? "Choose or drop a .csv file to upload"}
                 </span>
                 <span className="text-xs text-muted-foreground">
                   Matching IDs update existing rows; new rows are created.
                 </span>
                 <input
+                  ref={fileInputRef}
                   name="file"
                   type="file"
                   accept=".csv,text/csv"

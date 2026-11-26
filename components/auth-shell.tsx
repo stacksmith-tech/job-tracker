@@ -70,9 +70,9 @@ export function AuthShell({
 
         <div className="relative my-10 flex max-w-md flex-col gap-8">
           <div className="flex flex-col gap-3">
-            <h1 className="text-3xl font-semibold tracking-tight text-balance xl:text-4xl">
+            <h2 className="text-3xl font-semibold tracking-tight text-balance xl:text-4xl">
               Your job search, organized from wishlist to offer.
-            </h1>
+            </h2>
             <p className="text-sm leading-relaxed text-zinc-400">
               Keep every role, interview note, and resume version in one calm
               workspace — scoped strictly to your account.
@@ -128,7 +128,11 @@ export function AuthShell({
         </div>
       </aside>
 
-      <main className="relative flex flex-1 flex-col items-center justify-center p-6 sm:p-10">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="relative flex flex-1 flex-col items-center justify-center p-6 outline-none sm:p-10"
+      >
         <div className="absolute top-4 right-4">
           <ThemeToggle />
         </div>
@@ -143,7 +147,7 @@ export function AuthShell({
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
+            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
             <p className="text-sm text-muted-foreground">{description}</p>
           </div>
 

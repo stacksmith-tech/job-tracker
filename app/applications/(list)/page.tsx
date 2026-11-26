@@ -160,7 +160,7 @@ export default async function ApplicationsPage({
                     status,
                     archived: !archived,
                   })}
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                  className={`${buttonVariants({ variant: "outline", size: "sm" })} self-start`}
                 >
                   {archived
                     ? `Show active (${activeCount})`

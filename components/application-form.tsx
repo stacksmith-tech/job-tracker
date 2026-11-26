@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import type { ApplicationStatus } from "@prisma/client";
@@ -67,12 +67,19 @@ export function ApplicationForm({
 }) {
   const [state, formAction] = useActionState(action, {});
   const router = useRouter();
-  const status = values?.status ?? "WISHLIST";
+  const containerRef = useRef<HTMLDivElement>(null);
   const fieldErrors = state.fieldErrors ?? {};
 
   const [company, setCompany] = useState(values?.company ?? "");
   const [role, setRole] = useState(values?.role ?? "");
   const [url, setUrl] = useState(values?.url ?? "");
+  const [status, setStatus] = useState<ApplicationStatus>(
+    values?.status ?? "WISHLIST"
+  );
+  const [appliedAt, setAppliedAt] = useState(
+    toDateInputValue(values?.appliedAt ?? null)
+  );
+  const [attachResume, setAttachResume] = useState(Boolean(values?.resumeId));
   const [importUrl, setImportUrl] = useState("");
   const [importFeedback, setImportFeedback] = useState<ImportJobUrlResult | null>(
     null
@@ -97,8 +104,30 @@ export function ApplicationForm({
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       if (event.defaultPrevented) return;
+      // Don't navigate away while a popup, select menu, or dialog is open.
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="menu"], [data-slot="select-content"][data-open]'
+        )
+      ) {
+        return;
+      }
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+      // On the detail page, ignore Escape while typing in unrelated sections (e.g. Notes or Radar draft).
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable) &&
+        containerRef.current &&
+        !containerRef.current.contains(target)
+      ) {
+        return;
+      }
+      if (
+        target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+      ) {
         target.blur();
       }
       router.push("/applications");
@@ -109,18 +138,28 @@ export function ApplicationForm({
   }, [router]);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div ref={containerRef} className="flex flex-col gap-5">
       {enableUrlImport ? (
         <div className="flex flex-col gap-2.5 rounded-lg border bg-muted/30 p-3.5">
-          <div className="flex items-center gap-1.5 text-xs font-medium">
-            <Wand2 className="size-3.5" />
+          <Label
+            htmlFor="import-job-url"
+            className="flex items-center gap-1.5 text-xs font-medium"
+          >
+            <Wand2 aria-hidden="true" className="size-3.5" />
             <span>Auto-fill from job URL</span>
-          </div>
+          </Label>
           <div className="flex flex-wrap items-center gap-2">
             <Input
+              id="import-job-url"
               type="url"
               value={importUrl}
               onChange={(event) => setImportUrl(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  handleUrlImport();
+                }
+              }}
               placeholder="Paste Greenhouse, Lever, Ashby, or any public job link…"
               className="flex-1 bg-background"
             />
@@ -175,12 +214,15 @@ export function ApplicationForm({
       ) : null}
 
       <div className="flex flex-col gap-2">
-        <Label htmlFor="company">Company</Label>
+        <Label htmlFor="company">
+          Company <span aria-hidden="true" className="text-destructive">*</span>
+        </Label>
         <Input
           id="company"
           name="company"
           autoComplete="organization"
           placeholder="Acme"
+          aria-required="true"
           value={company}
           onChange={(event) => setCompany(event.target.value)}
           aria-invalid={Boolean(fieldErrors.company)}
@@ -190,11 +232,14 @@ export function ApplicationForm({
       </div>
 
       <div className="flex flex-col gap-2">
-        <Label htmlFor="role">Role</Label>
+        <Label htmlFor="role">
+          Role <span aria-hidden="true" className="text-destructive">*</span>
+        </Label>
         <Input
           id="role"
           name="role"
           placeholder="Software Engineer"
+          aria-required="true"
           value={role}
           onChange={(event) => setRole(event.target.value)}
           aria-invalid={Boolean(fieldErrors.role)}
@@ -217,11 +262,18 @@ export function ApplicationForm({
 
       <div className="flex flex-col gap-2">
         <Label htmlFor="status">Status</Label>
-        <Select name="status" defaultValue={status} key={status}>
+        <Select
+          name="status"
+          value={status}
+          onValueChange={(next) => {
+            if (next) setStatus(next as ApplicationStatus);
+          }}
+        >
           <SelectTrigger
             id="status"
             className="w-full"
             aria-invalid={Boolean(fieldErrors.status)}
+            aria-describedby={fieldErrors.status ? "status-error" : undefined}
           >
             <SelectValue />
           </SelectTrigger>
@@ -242,7 +294,8 @@ export function ApplicationForm({
           id="appliedAt"
           name="appliedAt"
           type="date"
-          defaultValue={toDateInputValue(values?.appliedAt ?? null)}
+          value={appliedAt}
+          onChange={(event) => setAppliedAt(event.target.value)}
           aria-invalid={Boolean(fieldErrors.appliedAt)}
           aria-describedby={
             fieldErrors.appliedAt ? "appliedAt-error" : undefined
@@ -256,7 +309,8 @@ export function ApplicationForm({
           <input
             type="checkbox"
             name="attachResume"
-            defaultChecked={Boolean(values?.resumeId)}
+            checked={attachResume}
+            onChange={(event) => setAttachResume(event.target.checked)}
             className="mt-1"
           />
           <span>

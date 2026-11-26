@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Check, Copy, KeyRound, Trash2 } from "lucide-react";
 import {
   createExtensionToken,
   revokeExtensionToken,
 } from "@/app/actions/api-tokens";
+import { useToast } from "@/components/toast-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 export type ExtensionTokenSummary = {
   id: string;
@@ -27,25 +29,53 @@ export function ExtensionTokenCard({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const copyTimerRef = useRef<number | null>(null);
+  const toast = useToast();
 
-  function handleCreate() {
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  function handleCreate(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setError(null);
     setNewToken(null);
     startTransition(async () => {
-      const res = await createExtensionToken(name);
-      if (!res.ok) {
-        setError(res.error);
-        return;
+      try {
+        const res = await createExtensionToken(name);
+        if (!res.ok) {
+          setError(res.error);
+          return;
+        }
+        setNewToken(res.token);
+        setName("Chrome Extension");
+        toast.success("Extension token created");
+      } catch {
+        setError("Could not create extension token.");
       }
-      setNewToken(res.token);
-      setName("Chrome Extension");
     });
   }
 
-  function handleRevoke(id: string) {
+  function handleRevoke(token: ExtensionTokenSummary) {
+    if (
+      !window.confirm(
+        `Revoke "${token.name}"? Any Chrome extension using it will disconnect immediately.`
+      )
+    ) {
+      return;
+    }
     setError(null);
     startTransition(async () => {
-      await revokeExtensionToken(id);
+      try {
+        await revokeExtensionToken(token.id);
+        toast.success(`Revoked "${token.name}"`);
+      } catch {
+        setError("Could not revoke token.");
+      }
     });
   }
 
@@ -54,7 +84,11 @@ export function ExtensionTokenCard({
     try {
       await navigator.clipboard.writeText(newToken);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      toast.success("Token copied to clipboard");
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setError("Could not copy token.");
     }
@@ -62,18 +96,24 @@ export function ExtensionTokenCard({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="Token label (e.g. Laptop Chrome)"
-          className="max-w-xs"
-        />
-        <Button type="button" disabled={isPending} onClick={handleCreate}>
+      <form
+        onSubmit={handleCreate}
+        className="flex flex-col gap-2 sm:flex-row sm:items-end"
+      >
+        <div className="flex flex-1 flex-col gap-1.5 sm:max-w-xs">
+          <Label htmlFor="extension-token-label">Token label</Label>
+          <Input
+            id="extension-token-label"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Token label (e.g. Laptop Chrome)"
+          />
+        </div>
+        <Button type="submit" disabled={isPending}>
           <KeyRound className="size-4" />
           {isPending ? "Generating…" : "Generate extension token"}
         </Button>
-      </div>
+      </form>
 
       {error ? (
         <p role="alert" className="text-xs text-destructive">
@@ -119,9 +159,16 @@ export function ExtensionTokenCard({
                 <p className="font-medium">{token.name}</p>
                 <p className="font-mono text-xs text-muted-foreground">
                   {token.prefix}••••••••
-                  {token.lastUsedAt
-                    ? ` · Last used ${new Date(token.lastUsedAt).toLocaleDateString()}`
-                    : " · Never used"}
+                  {token.lastUsedAt ? (
+                    <>
+                      {" · Last used "}
+                      <time dateTime={token.lastUsedAt} suppressHydrationWarning>
+                        {new Date(token.lastUsedAt).toLocaleDateString()}
+                      </time>
+                    </>
+                  ) : (
+                    " · Never used"
+                  )}
                 </p>
               </div>
               <Button
@@ -129,7 +176,7 @@ export function ExtensionTokenCard({
                 variant="ghost"
                 size="xs"
                 disabled={isPending}
-                onClick={() => handleRevoke(token.id)}
+                onClick={() => handleRevoke(token)}
               >
                 <Trash2 className="size-3.5" />
                 Revoke

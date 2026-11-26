@@ -193,7 +193,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-card-enter,
-  .animate-float-slow {
+  .animate-float-slow,
+  .animate-in {
     animation: none;
   }
 }
