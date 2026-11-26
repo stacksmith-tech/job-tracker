@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUserId } from "@/lib/current-user";
+import { prisma } from "@/lib/db";
 import { postingUrl } from "@/lib/job-url";
-import { upsertProfileRecord } from "@/lib/profile-store";
-import { getDefaultResume } from "@/lib/resumes";
+import { getResumeForUser } from "@/lib/resumes";
 import type { ParsedProfile } from "@/lib/resume-profile";
 import { parseResumeText } from "@/lib/resume-profile";
 import { extractResumeText, ResumeTextError } from "@/lib/resume-text";
@@ -21,6 +21,7 @@ export type ProfileFormState = {
 export type ParseResumeState = {
   error?: string;
   suggestions?: ParsedProfile;
+  parsedResumeLabel?: string;
 };
 
 const MAX = {
@@ -38,6 +39,7 @@ const MAX = {
 function revalidateProfile() {
   revalidatePath("/settings/profile");
   revalidatePath("/settings/resume");
+  revalidatePath("/applications/radar");
 }
 
 function optionalText(formData: FormData, key: string, max: number) {
@@ -65,16 +67,25 @@ function parseSkillsField(formData: FormData) {
 }
 
 export async function parseResume(
-  prev: ParseResumeState,
+  prevOrResumeId?: ParseResumeState | string,
   formData?: FormData
 ): Promise<ParseResumeState> {
-  void prev;
-  void formData;
   const userId = await requireUserId();
-  const resume = await getDefaultResume(userId);
+  const rawResumeId =
+    typeof prevOrResumeId === "string"
+      ? prevOrResumeId
+      : typeof formData?.get("resumeId") === "string"
+        ? (formData.get("resumeId") as string)
+        : undefined;
+  const requestedResumeId = rawResumeId?.trim() || undefined;
+  const resume = await getResumeForUser(userId, requestedResumeId);
 
   if (!resume) {
-    return { error: "Upload a resume first." };
+    return {
+      error: requestedResumeId
+        ? "Selected resume was not found."
+        : "Upload a resume first.",
+    };
   }
 
   const kind =
@@ -101,7 +112,10 @@ export async function parseResume(
   try {
     const text = await extractResumeText(kind, buffer);
     const suggestions = parseResumeText(text);
-    return { suggestions };
+    return {
+      suggestions,
+      parsedResumeLabel: resume.label || resume.fileName,
+    };
   } catch (error) {
     if (error instanceof ResumeTextError) {
       return { error: error.message };
@@ -129,7 +143,13 @@ export async function saveProfile(
     return { error: "Enter a valid GitHub URL (https://…)." };
   }
 
-  const data: ParsedProfile = {
+  const rawDigestOptIn = formData.get("weeklyDigestOptIn");
+  const weeklyDigestOptIn =
+    rawDigestOptIn === "true" ||
+    rawDigestOptIn === "on" ||
+    rawDigestOptIn === "1";
+
+  const data: ParsedProfile & { weeklyDigestOptIn: boolean } = {
     fullName: optionalText(formData, "fullName", MAX.fullName),
     email: optionalText(formData, "email", MAX.email),
     phone: optionalText(formData, "phone", MAX.phone),
@@ -139,10 +159,15 @@ export async function saveProfile(
     headline: optionalText(formData, "headline", MAX.headline),
     summary: optionalText(formData, "summary", MAX.summary),
     skills: parseSkillsField(formData),
+    weeklyDigestOptIn,
   };
 
   try {
-    await upsertProfileRecord(userId, data);
+    await prisma.profile.upsert({
+      where: { userId },
+      create: { userId, ...data },
+      update: data,
+    });
   } catch {
     return { error: "Could not save the profile. Try again." };
   }

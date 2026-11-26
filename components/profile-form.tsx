@@ -1,7 +1,12 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { parseResume, saveProfile } from "@/app/actions/profile";
+import { Mail } from "lucide-react";
+import {
+  parseResume,
+  saveProfile,
+  type ParseResumeState,
+} from "@/app/actions/profile";
 import { SubmitButton } from "@/components/submit-button";
 import { useToast } from "@/components/toast-provider";
 import { Input } from "@/components/ui/input";
@@ -9,6 +14,13 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { ParsedProfile } from "@/lib/resume-profile";
 import { emptyParsedProfile } from "@/lib/resume-profile";
+
+export type ProfileResumeOption = {
+  id: string;
+  label: string;
+  fileName: string;
+  isDefault: boolean;
+};
 
 type ProfileFormValues = {
   fullName: string;
@@ -64,6 +76,8 @@ function fromSaved(profile: {
 export function ProfileForm({
   saved,
   hasResume,
+  resumes = [],
+  accountEmail = null,
 }: {
   saved: {
     fullName: string | null;
@@ -75,17 +89,39 @@ export function ProfileForm({
     headline: string | null;
     summary: string | null;
     skills: string[];
+    weeklyDigestOptIn?: boolean;
+    lastDigestSentAt?: string | Date | null;
   } | null;
   hasResume: boolean;
+  resumes?: ProfileResumeOption[];
+  accountEmail?: string | null;
 }) {
-  const [parseState, parseAction] = useActionState(parseResume, {});
+  const [parseState, parseAction] = useActionState<ParseResumeState, FormData>(
+    parseResume,
+    {}
+  );
   const [saveState, saveAction] = useActionState(saveProfile, {});
   const toast = useToast();
 
   const [fields, setFields] = useState<ProfileFormValues>(() =>
     toFormValues(fromSaved(saved))
   );
+  const [weeklyDigestOptIn, setWeeklyDigestOptIn] = useState<boolean>(() =>
+    Boolean(saved?.weeklyDigestOptIn)
+  );
+  const defaultResumeId =
+    resumes.find((r) => r.isDefault)?.id ?? resumes[0]?.id ?? "";
+  const [selectedResumeId, setSelectedResumeId] =
+    useState<string>(defaultResumeId);
   const [showParsedNotice, setShowParsedNotice] = useState(false);
+
+  const effectiveSelectedResumeId = resumes.some(
+    (r) => r.id === selectedResumeId
+  )
+    ? selectedResumeId
+    : defaultResumeId;
+  const canParse = hasResume || resumes.length > 0;
+  const digestEmail = fields.email.trim() || accountEmail?.trim() || null;
 
   const [prevSuggestions, setPrevSuggestions] = useState(parseState.suggestions);
   if (parseState.suggestions && parseState.suggestions !== prevSuggestions) {
@@ -119,21 +155,53 @@ export function ProfileForm({
 
   return (
     <div className="flex flex-col gap-4">
-      <form action={parseAction}>
-        <SubmitButton
-          variant="outline"
-          pendingLabel="Parsing…"
-          disabled={!hasResume}
-        >
-          Parse from resume
-        </SubmitButton>
-        {!hasResume ? (
-          <p className="mt-2 text-sm text-muted-foreground">
+      <form action={parseAction} className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-end gap-2">
+          {resumes.length >= 2 ? (
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-xs">
+              <Label htmlFor="parse-resume-id" className="text-xs">
+                Resume version to parse
+              </Label>
+              <select
+                id="parse-resume-id"
+                name="resumeId"
+                value={effectiveSelectedResumeId}
+                onChange={(event) => setSelectedResumeId(event.target.value)}
+                className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                {resumes.map((resume) => (
+                  <option key={resume.id} value={resume.id}>
+                    {resume.label}
+                    {resume.isDefault ? " (Default)" : ""} — {resume.fileName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : effectiveSelectedResumeId ? (
+            <input
+              type="hidden"
+              name="resumeId"
+              value={effectiveSelectedResumeId}
+            />
+          ) : null}
+          <SubmitButton
+            variant="outline"
+            pendingLabel="Parsing…"
+            disabled={!canParse}
+          >
+            Parse from resume
+          </SubmitButton>
+        </div>
+        {!canParse ? (
+          <p className="text-sm text-muted-foreground">
             Upload a resume first to parse it.
           </p>
         ) : (
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Local heuristics only (no AI). PDF and .docx.
+            {resumes.length === 1
+              ? ` Parsing "${resumes[0].label}" (${resumes[0].fileName}).`
+              : null}
           </p>
         )}
       </form>
@@ -152,7 +220,11 @@ export function ProfileForm({
           role="status"
           className="rounded-lg border bg-muted/40 px-3 py-2 text-sm"
         >
-          Parsed automatically — please check before saving.
+          Parsed automatically
+          {parseState.parsedResumeLabel
+            ? ` from "${parseState.parsedResumeLabel}"`
+            : ""}
+          {" "}— please check before saving.
         </p>
       ) : null}
 
@@ -252,6 +324,39 @@ export function ProfileForm({
             placeholder="Short professional summary"
           />
         </div>
+
+        <div
+          id="weekly-digest"
+          className="rounded-xl border bg-muted/25 p-3.5 sm:p-4"
+        >
+          <label
+            htmlFor="weeklyDigestOptIn"
+            className="flex cursor-pointer items-start gap-3"
+          >
+            <input
+              id="weeklyDigestOptIn"
+              name="weeklyDigestOptIn"
+              type="checkbox"
+              value="true"
+              checked={weeklyDigestOptIn}
+              onChange={(event) => setWeeklyDigestOptIn(event.target.checked)}
+              className="mt-0.5 size-4 rounded border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+            <span className="flex flex-col gap-1">
+              <span className="inline-flex items-center gap-1.5 text-sm font-medium leading-none text-foreground">
+                <Mail className="size-3.5 text-muted-foreground" />
+                Weekly Radar Email Digest
+              </span>
+              <span className="text-xs leading-relaxed text-muted-foreground">
+                Receive a Monday morning email summarizing upcoming interviews,
+                overdue follow-ups, and stale roles. Skipped automatically when
+                your pipeline has no actionable items.
+                {digestEmail ? ` Delivered to ${digestEmail}.` : ""}
+              </span>
+            </span>
+          </label>
+        </div>
+
         <div className="flex justify-end">
           <SubmitButton pendingLabel="Saving…">Save profile</SubmitButton>
         </div>

@@ -3,13 +3,20 @@ import {
   Activity,
   AlertCircle,
   BellRing,
+  CalendarClock,
   CheckCircle2,
   Ghost,
+  Mail,
   TrendingUp,
 } from "lucide-react";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 import { PageShell } from "@/components/page-shell";
-import { RadarCard, type RadarCardItem } from "@/components/radar-card";
+import {
+  RadarCard,
+  UpcomingInterviewCard,
+  type RadarCardItem,
+  type UpcomingInterviewCardItem,
+} from "@/components/radar-card";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -27,6 +34,7 @@ import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
 import {
   buildFollowUpDraft,
+  classifyPipelineRadar,
   computePipelineMetrics,
   evaluateApplicationRadar,
 } from "@/lib/pipeline-radar";
@@ -49,6 +57,18 @@ function formatShortDate(date: Date | null): string | null {
   });
 }
 
+function formatUtcInterviewDate(date: Date): string {
+  return date.toLocaleString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+    timeZoneName: "short",
+  });
+}
+
 export default async function PipelineRadarPage() {
   const userId = await requireUserId();
 
@@ -66,6 +86,7 @@ export default async function PipelineRadarPage() {
           phone: true,
           linkedinUrl: true,
           githubUrl: true,
+          weeklyDigestOptIn: true,
         },
       }),
     ])
@@ -78,6 +99,21 @@ export default async function PipelineRadarPage() {
   const [allApplications, profile] = loaded.data;
   const now = new Date();
   const metrics = computePipelineMetrics(allApplications, now);
+  const classified = classifyPipelineRadar(allApplications, now);
+
+  const upcomingInterviewItems: UpcomingInterviewCardItem[] =
+    classified.upcomingInterviews.map((entry) => ({
+      id: entry.application.id,
+      company: entry.application.company,
+      role: entry.application.role,
+      url: entry.application.url,
+      location: entry.location,
+      interviewAtIso: entry.interviewAt.toISOString(),
+      interviewAtFallbackLabel: formatUtcInterviewDate(entry.interviewAt),
+      interviewRound: entry.interviewRound,
+      isHappeningNow: entry.isHappeningNow,
+      daysUntil: entry.daysUntil,
+    }));
 
   const activeEvaluated = allApplications
     .filter((app) => !app.archivedAt && app.status !== "REJECTED")
@@ -100,6 +136,10 @@ export default async function PipelineRadarPage() {
           app.followUpAt ?? evaluation.nextFollowUpAt
         ),
         lastFollowedUpLabel: formatShortDate(app.lastFollowedUpAt),
+        interviewAtLabel: app.interviewAt
+          ? formatUtcInterviewDate(app.interviewAt)
+          : null,
+        interviewRound: app.interviewRound,
         draft: buildFollowUpDraft(app, profile),
       };
       return { item, priorityScore: evaluation.priorityScore };
@@ -124,10 +164,18 @@ export default async function PipelineRadarPage() {
             Follow-Up Radar
           </h1>
           <p className="text-xs text-muted-foreground sm:text-sm">
-            Auto-scheduled check-ins, stale nudges, and follow-up drafts.
+            Upcoming interviews, auto-scheduled check-ins, stale nudges, and
+            follow-up drafts.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/settings/profile#weekly-digest"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <Mail className="size-3.5" />
+            {profile?.weeklyDigestOptIn ? "Weekly digest on" : "Weekly digest"}
+          </Link>
           {!profile?.fullName ? (
             <Link
               href="/settings/profile"
@@ -146,6 +194,32 @@ export default async function PipelineRadarPage() {
           </span>
         </div>
       </div>
+
+      {upcomingInterviewItems.length > 0 ? (
+        <section
+          aria-labelledby="upcoming-interviews-heading"
+          className="flex flex-col gap-3 rounded-2xl border border-sky-500/30 bg-sky-500/[0.04] p-4 dark:bg-sky-500/[0.07]"
+        >
+          <div>
+            <h2
+              id="upcoming-interviews-heading"
+              className="flex items-center gap-2 text-lg font-semibold tracking-tight text-sky-950 dark:text-sky-100"
+            >
+              <CalendarClock className="size-4 text-sky-600 dark:text-sky-400" />
+              Upcoming Interviews ({upcomingInterviewItems.length})
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Scheduled over the next 14 days — export any interview to your
+              calendar in one click.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2.5">
+            {upcomingInterviewItems.map((item) => (
+              <UpcomingInterviewCard key={item.id} item={item} />
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
         <Card size="sm">

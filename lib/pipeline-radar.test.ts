@@ -8,8 +8,10 @@ import { prisma } from "@/lib/db";
 import {
   addDays,
   buildFollowUpDraft,
+  classifyPipelineRadar,
   computePipelineMetrics,
   evaluateApplicationRadar,
+  MS_PER_HOUR,
   type RadarApplicationInput,
 } from "@/lib/pipeline-radar";
 import { mockUserId } from "../vitest.setup";
@@ -118,6 +120,117 @@ describe("pipeline radar evaluation", () => {
     expect(draft.subject).toContain("Acme Corp");
     expect(draft.body).toContain("Ada Lovelace");
     expect(draft.body).toContain("https://linkedin.com/in/ada");
+  });
+
+  it("classifies upcoming interviews within [now - 2h, now + 14d] sorted soonest first", () => {
+    const apps = [
+      makeApp({
+        id: "soon_2",
+        company: "Beta",
+        status: "INTERVIEW",
+        interviewAt: addDays(NOW, 5),
+        interviewRound: "Onsite",
+        location: "Remote",
+      }),
+      makeApp({
+        id: "happening_now",
+        company: "Alpha",
+        status: "INTERVIEW",
+        interviewAt: new Date(NOW.getTime() - 1 * MS_PER_HOUR),
+        interviewRound: "Phone Screen",
+      }),
+      makeApp({
+        id: "too_old",
+        company: "PastCo",
+        status: "INTERVIEW",
+        interviewAt: new Date(NOW.getTime() - 3 * MS_PER_HOUR),
+      }),
+      makeApp({
+        id: "too_far",
+        company: "FarCo",
+        status: "INTERVIEW",
+        interviewAt: addDays(NOW, 15),
+      }),
+      makeApp({
+        id: "offer_excluded",
+        company: "OfferCo",
+        status: "OFFER",
+        interviewAt: addDays(NOW, 1),
+      }),
+      makeApp({
+        id: "rejected_excluded",
+        company: "RejectedCo",
+        status: "REJECTED",
+        interviewAt: addDays(NOW, 1),
+      }),
+      makeApp({
+        id: "archived_excluded",
+        company: "ArchivedCo",
+        status: "INTERVIEW",
+        archivedAt: addDays(NOW, -1),
+        interviewAt: addDays(NOW, 1),
+      }),
+    ];
+
+    const classified = classifyPipelineRadar(apps, NOW);
+    expect(classified.upcomingInterviews.map((i) => i.application.id)).toEqual([
+      "happening_now",
+      "soon_2",
+    ]);
+    expect(classified.upcomingInterviews[0]?.isHappeningNow).toBe(true);
+    expect(classified.upcomingInterviews[0]?.interviewRound).toBe("Phone Screen");
+    expect(classified.upcomingInterviews[1]?.isHappeningNow).toBe(false);
+    expect(classified.upcomingInterviews[1]?.location).toBe("Remote");
+
+    const metrics = computePipelineMetrics(apps, NOW);
+    expect(metrics.upcomingInterviewCount).toBe(2);
+  });
+
+  it("classifies overdue, dueToday, stale, upcoming, and actionableCount", () => {
+    const apps = [
+      makeApp({
+        id: "overdue_app",
+        followUpAt: addDays(NOW, -2),
+      }),
+      makeApp({
+        id: "due_today_app",
+        followUpAt: new Date("2026-11-22T18:00:00.000Z"),
+      }),
+      makeApp({
+        id: "stale_app",
+        appliedAt: addDays(NOW, -10),
+        followUpAt: null,
+      }),
+      makeApp({
+        id: "upcoming_app",
+        followUpAt: addDays(NOW, 4),
+      }),
+      makeApp({
+        id: "interview_app",
+        status: "INTERVIEW",
+        followUpAt: addDays(NOW, 6),
+        interviewAt: addDays(NOW, 2),
+        interviewRound: "Technical",
+      }),
+    ];
+
+    const classified = classifyPipelineRadar(apps, NOW);
+    expect(classified.overdue.map((i) => i.application.id)).toEqual([
+      "overdue_app",
+    ]);
+    expect(classified.dueToday.map((i) => i.application.id)).toEqual([
+      "due_today_app",
+    ]);
+    expect(classified.stale.map((i) => i.application.id)).toEqual([
+      "stale_app",
+    ]);
+    expect(classified.upcoming.map((i) => i.application.id)).toContain(
+      "upcoming_app"
+    );
+    expect(classified.upcomingInterviews.map((i) => i.application.id)).toEqual([
+      "interview_app",
+    ]);
+    expect(classified.actionableCount).toBe(4);
   });
 });
 

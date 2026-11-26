@@ -1,16 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 import Link from "next/link";
 import type { ApplicationStatus } from "@prisma/client";
 import {
   CalendarClock,
+  CalendarPlus,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   ExternalLink,
   Mail,
+  MapPin,
   Send,
 } from "lucide-react";
 import {
@@ -49,8 +57,135 @@ export type RadarCardItem = {
   followUpDateValue: string;
   nextFollowUpLabel: string | null;
   lastFollowedUpLabel: string | null;
+  interviewAtLabel?: string | null;
+  interviewRound?: string | null;
   draft: FollowUpDraft;
 };
+
+export type UpcomingInterviewCardItem = {
+  id: string;
+  company: string;
+  role: string;
+  url: string | null;
+  location: string | null;
+  interviewAtIso: string;
+  interviewAtFallbackLabel: string;
+  interviewRound: string | null;
+  isHappeningNow: boolean;
+  daysUntil: number;
+};
+
+function interviewTimingLabel(isHappeningNow: boolean, daysUntil: number): string {
+  if (isHappeningNow) return "In progress";
+  if (daysUntil === 0) return "Today";
+  if (daysUntil === 1) return "Tomorrow";
+  return `In ${daysUntil} days`;
+}
+
+const subscribeNoop = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
+function formatLocalInterviewDate(iso: string, fallback: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return fallback;
+  return parsed.toLocaleString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+}
+
+export function UpcomingInterviewCard({
+  item,
+}: {
+  item: UpcomingInterviewCardItem;
+}) {
+  const isClient = useSyncExternalStore(
+    subscribeNoop,
+    getClientSnapshot,
+    getServerSnapshot
+  );
+  const dateLabel = isClient
+    ? formatLocalInterviewDate(
+        item.interviewAtIso,
+        item.interviewAtFallbackLabel
+      )
+    : item.interviewAtFallbackLabel;
+
+  return (
+    <article className="animate-card-enter flex flex-col gap-3 rounded-xl border border-sky-500/35 bg-sky-500/5 p-3 shadow-xs transition-colors hover:border-sky-500/55 sm:flex-row sm:items-center sm:justify-between sm:p-4 dark:bg-sky-500/10">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <CompanyAvatar company={item.company} url={item.url} />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={`/applications/${item.id}`}
+              className="truncate text-base font-semibold tracking-tight hover:underline"
+            >
+              {item.company}
+            </Link>
+            {item.interviewRound ? (
+              <Badge
+                variant="outline"
+                className="border-sky-500/40 bg-sky-500/15 text-sky-900 dark:text-sky-200"
+              >
+                {item.interviewRound}
+              </Badge>
+            ) : null}
+            <Badge
+              variant="outline"
+              className={
+                item.isHappeningNow || item.daysUntil === 0
+                  ? "border-amber-500/40 bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                  : "border-foreground/15 bg-background/60 text-foreground"
+              }
+            >
+              {interviewTimingLabel(item.isHappeningNow, item.daysUntil)}
+            </Badge>
+          </div>
+          <p className="mt-0.5 text-sm text-muted-foreground">{item.role}</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <time
+              dateTime={item.interviewAtIso}
+              className="inline-flex items-center gap-1 font-medium text-foreground"
+            >
+              <CalendarClock className="size-3.5 text-sky-600 dark:text-sky-400" />
+              {dateLabel}
+            </time>
+            {item.location ? (
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="size-3.5" />
+                {item.location}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <a
+          href={`/api/applications/${item.id}/calendar`}
+          download
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          <CalendarPlus className="size-3.5" />
+          Add to Calendar (.ics)
+        </a>
+        <Link
+          href={`/applications/${item.id}`}
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+        >
+          Details
+          <ExternalLink className="size-3.5" />
+        </Link>
+      </div>
+    </article>
+  );
+}
 
 function urgencyBadge(urgency: RadarUrgency, isGhosted: boolean) {
   if (isGhosted) {
@@ -232,6 +367,14 @@ export function RadarCard({
               <span className="inline-flex items-center gap-1">
                 <CalendarClock className="size-3.5" />
                 Next: {item.nextFollowUpLabel}
+              </span>
+            ) : null}
+            {item.interviewAtLabel ? (
+              <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                <CalendarClock className="size-3.5" />
+                Interview
+                {item.interviewRound ? ` (${item.interviewRound})` : ""}:{" "}
+                {item.interviewAtLabel}
               </span>
             ) : null}
             {item.lastFollowedUpLabel ? (

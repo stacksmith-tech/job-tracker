@@ -12,7 +12,7 @@ import {
 import { PageShell } from "@/components/page-shell";
 import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
-import { getDefaultResume } from "@/lib/resumes";
+import { listUserResumes } from "@/lib/resumes";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export default async function ProfileSettingsPage() {
         select: { email: true },
       }),
       db.profile.findUnique({ where: { userId } }),
-      getDefaultResume(userId),
+      listUserResumes(userId),
       db.apiToken.findMany({
         where: { userId },
         orderBy: { createdAt: "desc" },
@@ -43,7 +43,13 @@ export default async function ProfileSettingsPage() {
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const [account, profile, resume, apiTokens] = loaded.data;
+  const [account, profile, userResumes, apiTokens] = loaded.data;
+  const resumes = userResumes.map((r) => ({
+    id: r.id,
+    label: r.label,
+    fileName: r.fileName,
+    isDefault: r.isDefault,
+  }));
 
   return (
     <PageShell width="narrow">
@@ -70,7 +76,20 @@ export default async function ProfileSettingsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <ProfileForm saved={profile} hasResume={Boolean(resume)} />
+          <ProfileForm
+            saved={
+              profile
+                ? {
+                    ...profile,
+                    lastDigestSentAt:
+                      profile.lastDigestSentAt?.toISOString() ?? null,
+                  }
+                : null
+            }
+            hasResume={resumes.length > 0}
+            resumes={resumes}
+            accountEmail={account?.email ?? null}
+          />
         </CardContent>
       </Card>
 

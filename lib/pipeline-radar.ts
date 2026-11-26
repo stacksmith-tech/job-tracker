@@ -1,6 +1,9 @@
 import type { ApplicationStatus } from "@prisma/client";
 
-export const MS_PER_DAY = 1000 * 60 * 60 * 24;
+export const MS_PER_HOUR = 1000 * 60 * 60;
+export const MS_PER_DAY = MS_PER_HOUR * 24;
+export const UPCOMING_INTERVIEW_LOOKBACK_HOURS = 2;
+export const UPCOMING_INTERVIEW_WINDOW_DAYS = 14;
 
 export const DEFAULT_FOLLOW_UP_DAYS: Partial<Record<ApplicationStatus, number>> = {
   APPLIED: 7,
@@ -32,6 +35,9 @@ export type RadarApplicationInput = {
   archivedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  interviewAt?: Date | null;
+  interviewRound?: string | null;
+  location?: string | null;
 };
 
 export type RadarEvaluation = {
@@ -44,11 +50,41 @@ export type RadarEvaluation = {
   priorityScore: number;
 };
 
+export type ClassifiedRadarItem<
+  T extends RadarApplicationInput = RadarApplicationInput,
+> = {
+  application: T;
+  evaluation: RadarEvaluation;
+};
+
+export type UpcomingInterviewItem<
+  T extends RadarApplicationInput = RadarApplicationInput,
+> = {
+  application: T;
+  interviewAt: Date;
+  interviewRound: string | null;
+  location: string | null;
+  isHappeningNow: boolean;
+  daysUntil: number;
+};
+
+export type PipelineRadarClassification<
+  T extends RadarApplicationInput = RadarApplicationInput,
+> = {
+  upcomingInterviews: UpcomingInterviewItem<T>[];
+  overdue: ClassifiedRadarItem<T>[];
+  dueToday: ClassifiedRadarItem<T>[];
+  upcoming: ClassifiedRadarItem<T>[];
+  stale: ClassifiedRadarItem<T>[];
+  actionableCount: number;
+};
+
 export type PipelineMetrics = {
   activeTotal: number;
   overdueCount: number;
   dueSoonCount: number;
   needsAttentionCount: number;
+  upcomingInterviewCount: number;
   ghostedCount: number;
   submittedCount: number;
   respondedCount: number;
@@ -231,6 +267,123 @@ export function evaluateApplicationRadar(
   };
 }
 
+function startOfUtcDayMs(date: Date): number {
+  return Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate()
+  );
+}
+
+function isUpcomingInterviewCandidate(
+  app: RadarApplicationInput,
+  now: Date
+): app is RadarApplicationInput & { interviewAt: Date } {
+  if (app.archivedAt || app.status === "REJECTED" || app.status === "OFFER") {
+    return false;
+  }
+  if (!(app.interviewAt instanceof Date)) {
+    return false;
+  }
+  const interviewMs = app.interviewAt.getTime();
+  if (Number.isNaN(interviewMs)) {
+    return false;
+  }
+  const minMs = now.getTime() - UPCOMING_INTERVIEW_LOOKBACK_HOURS * MS_PER_HOUR;
+  const maxMs = now.getTime() + UPCOMING_INTERVIEW_WINDOW_DAYS * MS_PER_DAY;
+  return interviewMs >= minMs && interviewMs <= maxMs;
+}
+
+export function classifyPipelineRadar<T extends RadarApplicationInput>(
+  applications: T[],
+  now: Date = new Date()
+): PipelineRadarClassification<T> {
+  const upcomingInterviews: UpcomingInterviewItem<T>[] = [];
+  const overdue: ClassifiedRadarItem<T>[] = [];
+  const dueToday: ClassifiedRadarItem<T>[] = [];
+  const upcoming: ClassifiedRadarItem<T>[] = [];
+  const stale: ClassifiedRadarItem<T>[] = [];
+
+  const todayStartMs = startOfUtcDayMs(now);
+  const tomorrowStartMs = todayStartMs + MS_PER_DAY;
+  const nowMs = now.getTime();
+
+  for (const app of applications) {
+    if (app.archivedAt || app.status === "REJECTED") {
+      continue;
+    }
+
+    if (isUpcomingInterviewCandidate(app, now)) {
+      const interviewMs = app.interviewAt.getTime();
+      upcomingInterviews.push({
+        application: app,
+        interviewAt: app.interviewAt,
+        interviewRound: app.interviewRound?.trim() || null,
+        location: app.location?.trim() || null,
+        isHappeningNow: interviewMs <= nowMs,
+        daysUntil: Math.max(0, Math.floor((interviewMs - nowMs) / MS_PER_DAY)),
+      });
+    }
+
+    const evaluation = evaluateApplicationRadar(app, now);
+    const classified: ClassifiedRadarItem<T> = { application: app, evaluation };
+
+    if (app.followUpAt) {
+      const followUpMs = app.followUpAt.getTime();
+      if (followUpMs < todayStartMs) {
+        overdue.push(classified);
+      } else if (followUpMs < tomorrowStartMs) {
+        dueToday.push(
+          evaluation.reason === "Follow-up due tomorrow"
+            ? {
+                application: app,
+                evaluation: {
+                  ...evaluation,
+                  reason: "Follow-up due today",
+                },
+              }
+            : classified
+        );
+      } else {
+        upcoming.push(classified);
+      }
+    } else if (evaluation.urgency === "overdue") {
+      stale.push(classified);
+    } else {
+      upcoming.push(classified);
+    }
+  }
+
+  upcomingInterviews.sort((a, b) => {
+    const diff = a.interviewAt.getTime() - b.interviewAt.getTime();
+    if (diff !== 0) return diff;
+    return a.application.company.localeCompare(b.application.company);
+  });
+
+  const byPriorityDesc = (
+    a: ClassifiedRadarItem<T>,
+    b: ClassifiedRadarItem<T>
+  ) => b.evaluation.priorityScore - a.evaluation.priorityScore;
+
+  overdue.sort(byPriorityDesc);
+  dueToday.sort(byPriorityDesc);
+  stale.sort(byPriorityDesc);
+  upcoming.sort(byPriorityDesc);
+
+  return {
+    upcomingInterviews,
+    overdue,
+    dueToday,
+    upcoming,
+    stale,
+    actionableCount:
+      overdue.length +
+      dueToday.length +
+      stale.length +
+      upcomingInterviews.length,
+  };
+}
+
 export function computePipelineMetrics(
   applications: RadarApplicationInput[],
   now: Date = new Date()
@@ -246,6 +399,7 @@ export function computePipelineMetrics(
   let activeTotal = 0;
   let overdueCount = 0;
   let dueSoonCount = 0;
+  let upcomingInterviewCount = 0;
   let ghostedCount = 0;
   let submittedCount = 0;
   let respondedCount = 0;
@@ -269,6 +423,10 @@ export function computePipelineMetrics(
     activeTotal += 1;
     stageCounts[app.status] += 1;
 
+    if (isUpcomingInterviewCandidate(app, now)) {
+      upcomingInterviewCount += 1;
+    }
+
     const evalResult = evaluateApplicationRadar(app, now);
     if (evalResult.urgency === "overdue") overdueCount += 1;
     if (evalResult.urgency === "due_soon") dueSoonCount += 1;
@@ -283,6 +441,7 @@ export function computePipelineMetrics(
     overdueCount,
     dueSoonCount,
     needsAttentionCount: overdueCount + dueSoonCount,
+    upcomingInterviewCount,
     ghostedCount,
     submittedCount,
     respondedCount,

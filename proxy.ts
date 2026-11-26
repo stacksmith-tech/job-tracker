@@ -15,7 +15,8 @@ function isPublicPath(pathname: string): boolean {
     pathname.startsWith("/forgot-password/") ||
     pathname === "/reset-password" ||
     pathname.startsWith("/reset-password/") ||
-    pathname.startsWith("/api/extension/")
+    pathname.startsWith("/api/extension/") ||
+    pathname === "/api/cron/weekly-radar"
   );
 }
 
