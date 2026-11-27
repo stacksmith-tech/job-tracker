@@ -923,6 +923,47 @@
     };
   }
 
+  const STATUS_LABELS = {
+    WISHLIST: "Wishlist",
+    APPLIED: "Applied",
+    INTERVIEW: "Interview",
+    OFFER: "Offer",
+    REJECTED: "Rejected",
+  };
+
+  const WORK_MODE_LABELS = {
+    REMOTE: "Remote",
+    HYBRID: "Hybrid",
+    ONSITE: "On-site",
+  };
+
+  function formatStatusLabel(status) {
+    const key = String(status || "").trim().toUpperCase();
+    return STATUS_LABELS[key] || String(status || "");
+  }
+
+  function formatWorkModeLabel(workMode) {
+    const key = String(workMode || "").trim().toUpperCase();
+    return WORK_MODE_LABELS[key] || String(workMode || "");
+  }
+
+  function resolveActiveResumeId(selectedResumeId, profileData) {
+    const resumes = Array.isArray(profileData?.resumes)
+      ? profileData.resumes
+      : [];
+    const trimmed =
+      typeof selectedResumeId === "string" ? selectedResumeId.trim() : "";
+    if (trimmed && resumes.some((r) => r.id === trimmed)) {
+      return trimmed;
+    }
+    const defaultItem =
+      resumes.find((r) => r.isDefault) ||
+      resumes[0] ||
+      profileData?.resume ||
+      null;
+    return defaultItem?.id || "";
+  }
+
   globalThis.JobTrackerShared = {
     extractJobFromPage,
     scoreJobWithProfile,
@@ -931,5 +972,8 @@
     firstText,
     titleCaseSlug,
     safeHttpUrl,
+    formatStatusLabel,
+    formatWorkModeLabel,
+    resolveActiveResumeId,
   };
 })();

@@ -36,9 +36,11 @@ const els = {
 
   company: document.getElementById("company"),
   role: document.getElementById("role"),
+  jobLocation: document.getElementById("jobLocation"),
+  jobWorkMode: document.getElementById("jobWorkMode"),
+  jobSalaryRange: document.getElementById("jobSalaryRange"),
   jobUrl: document.getElementById("jobUrl"),
   notes: document.getElementById("notes"),
-  detectedMetaRow: document.getElementById("detectedMetaRow"),
   trackedBadge: document.getElementById("trackedBadge"),
   unsavedActions: document.getElementById("unsavedActions"),
   saveWishlistBtn: document.getElementById("saveWishlistBtn"),
@@ -117,17 +119,51 @@ async function getActiveTab() {
   return tab;
 }
 
-function setTrackedState(appId, status, existingNotes) {
+function formatStatus(status) {
+  return globalThis.JobTrackerShared?.formatStatusLabel?.(status) || status || "";
+}
+
+function getActiveResumeId() {
+  return (
+    globalThis.JobTrackerShared?.resolveActiveResumeId?.(
+      selectedResumeId,
+      cachedProfilePayload
+    ) ||
+    selectedResumeId ||
+    ""
+  );
+}
+
+function setTrackedState(
+  appId,
+  status,
+  existingNotes,
+  metadata = null,
+  overwriteEmpty = false
+) {
   trackedApplicationId = appId;
   if (appId) {
-    els.trackedBadge.textContent = `In tracker (${status})`;
+    els.trackedBadge.textContent = `In tracker (${formatStatus(status)})`;
     els.trackedBadge.classList.remove("hidden");
     els.unsavedActions.classList.add("hidden");
     els.trackedActions.classList.remove("hidden");
     els.trackedStatusSelect.value = status || "WISHLIST";
     els.openTrackedLink.href = `${currentAppUrl}/applications/${encodeURIComponent(appId)}`;
-    if (typeof existingNotes === "string" && existingNotes && !els.notes.value.trim()) {
-      els.notes.value = existingNotes;
+    if (typeof existingNotes === "string") {
+      if (overwriteEmpty || (existingNotes && !els.notes.value.trim())) {
+        els.notes.value = existingNotes;
+      }
+    }
+    if (metadata) {
+      if (overwriteEmpty || metadata.location) {
+        els.jobLocation.value = metadata.location || "";
+      }
+      if (overwriteEmpty || metadata.workMode) {
+        els.jobWorkMode.value = metadata.workMode || "";
+      }
+      if (overwriteEmpty || metadata.salaryRange) {
+        els.jobSalaryRange.value = metadata.salaryRange || "";
+      }
     }
   } else {
     els.trackedBadge.classList.add("hidden");
@@ -288,40 +324,15 @@ function updateResumeBadgeForSelection(resumes, fallbackResume) {
         ? `${active.label} — ${active.fileName}`
         : active.fileName;
     els.resumeBadge.className = "pill resume-badge";
-    els.autofillBtn.textContent = "Autofill Form + Attach Resume";
+    els.autofillBtn.textContent = els.autoAttachResume.checked
+      ? "Autofill Form + Attach Resume"
+      : "Autofill Form from Profile";
   } else {
     els.resumeBadge.textContent = "No resume";
     els.resumeBadge.title = "Upload a resume in Job Tracker → Settings → Resumes";
     els.resumeBadge.className = "pill neutral resume-badge";
     els.autofillBtn.textContent = "Autofill Form from Profile";
   }
-}
-
-function renderDetectedMetadata(job) {
-  els.detectedMetaRow.replaceChildren();
-  if (!job) {
-    els.detectedMetaRow.classList.add("hidden");
-    return;
-  }
-
-  const pills = [
-    job.location ? { text: job.location, cls: "pill neutral" } : null,
-    job.workMode ? { text: job.workMode, cls: "pill" } : null,
-    job.salary ? { text: job.salary, cls: "pill warn" } : null,
-  ].filter(Boolean);
-
-  if (pills.length === 0) {
-    els.detectedMetaRow.classList.add("hidden");
-    return;
-  }
-
-  for (const item of pills) {
-    const span = document.createElement("span");
-    span.className = item.cls;
-    span.textContent = item.text;
-    els.detectedMetaRow.appendChild(span);
-  }
-  els.detectedMetaRow.classList.remove("hidden");
 }
 
 function renderProfileHeader(data) {
@@ -391,7 +402,9 @@ async function checkTrackedJob() {
       setTrackedState(
         checkRes.data.applicationId,
         checkRes.data.status,
-        checkRes.data.notes
+        checkRes.data.notes,
+        checkRes.data,
+        false
       );
     } else {
       setTrackedState(null);
@@ -471,8 +484,10 @@ async function init() {
           extractedJob = result;
           els.company.value = result.company || "";
           els.role.value = result.role || "";
+          els.jobLocation.value = result.location || "";
+          els.jobWorkMode.value = result.workMode || "";
+          els.jobSalaryRange.value = result.salary || "";
           els.jobUrl.value = result.url || tab.url;
-          renderDetectedMetadata(result);
         }
       } catch {
         // Restricted browser page (chrome://, Web Store, etc.)
@@ -614,7 +629,7 @@ els.autofillBtn.addEventListener("click", async () => {
     const { data } = await sendBg({
       type: "JT_AUTOFILL_TAB",
       tabId: tab.id,
-      resumeId: selectedResumeId || undefined,
+      resumeId: getActiveResumeId() || undefined,
     });
     const parts = [];
     if (data.filledFields > 0) {
@@ -640,8 +655,12 @@ els.autofillBtn.addEventListener("click", async () => {
 async function saveCurrentJob(status) {
   const company = els.company.value.trim();
   const role = els.role.value.trim();
+  const location = els.jobLocation.value.trim();
+  const workMode = els.jobWorkMode.value;
+  const salaryRange = els.jobSalaryRange.value.trim();
   const url = els.jobUrl.value.trim();
   const notes = els.notes.value.trim();
+  const resumeId = getActiveResumeId();
   if (!company || !role) {
     setStatus("Enter both Company and Role before saving.", "err");
     return;
@@ -657,14 +676,21 @@ async function saveCurrentJob(status) {
       url,
       status,
       notes: notes || undefined,
-      location: extractedJob?.location || undefined,
-      workMode: extractedJob?.workMode || undefined,
-      salaryRange: extractedJob?.salary || undefined,
+      location: location || undefined,
+      workMode: workMode || undefined,
+      salaryRange: salaryRange || undefined,
+      resumeId: resumeId || undefined,
     });
-    setTrackedState(data.id, data.status, notes);
+    setTrackedState(
+      data.id,
+      data.status,
+      notes,
+      { location, workMode, salaryRange },
+      false
+    );
     setStatus(
       data.alreadyExists
-        ? `Already saved in your Job Tracker (${data.status}).`
+        ? `Already saved in your Job Tracker (${formatStatus(data.status)}).`
         : status === "APPLIED"
           ? "Logged Applied (7-day follow-up scheduled in Radar)."
           : "Saved to Wishlist.",
@@ -689,14 +715,20 @@ els.updateTrackedBtn.addEventListener("click", async () => {
   try {
     const nextStatus = els.trackedStatusSelect.value;
     const nextNotes = els.notes.value.trim();
+    const nextLocation = els.jobLocation.value.trim();
+    const nextWorkMode = els.jobWorkMode.value;
+    const nextSalaryRange = els.jobSalaryRange.value.trim();
     const { data } = await sendBg({
       type: "JT_UPDATE_JOB",
       id: trackedApplicationId,
       status: nextStatus,
       notes: nextNotes,
+      location: nextLocation || null,
+      workMode: nextWorkMode || null,
+      salaryRange: nextSalaryRange || null,
     });
-    setTrackedState(data.id, data.status, data.notes);
-    setStatus(`Updated to ${data.status}.`, "ok");
+    setTrackedState(data.id, data.status, data.notes, data, true);
+    setStatus(`Updated to ${formatStatus(data.status)}.`, "ok");
     if (cachedProfilePayload) {
       const { config } = await sendBg({ type: "JT_GET_CONFIG" });
       await loadConnectedData(config.extraAnswers);

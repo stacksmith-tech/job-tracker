@@ -370,7 +370,10 @@
           el("span", { className: "dot", "aria-hidden": "true" }),
           el("span", { textContent: scoreText }),
           tracked?.tracked
-            ? el("span", { className: "badge good", textContent: tracked.status })
+            ? el("span", {
+                className: "badge good",
+                textContent: shared.formatStatusLabel(tracked.status),
+              })
             : null,
         ]
       );
@@ -386,7 +389,12 @@
     const bodyChildren = [];
 
     // Job header
-    const metaText = [job.company, job.location, job.workMode, job.salary]
+    const metaText = [
+      job.company,
+      job.location,
+      shared.formatWorkModeLabel(job.workMode),
+      job.salary,
+    ]
       .filter(Boolean)
       .join(" · ");
     bodyChildren.push(
@@ -488,13 +496,25 @@
         );
       }
 
+      const hasResume = Boolean(
+        resumes.length > 0 ||
+          state.profileData?.resume?.id ||
+          state.profileData?.resume?.fileName
+      );
+      const canAttachResume =
+        hasResume && state.config?.autoAttachResume !== false;
+
       bodyChildren.push(
         el("button", {
           type: "button",
           className: "btn primary",
           id: "jt-autofill",
           disabled: state.busy,
-          textContent: state.busy ? "Working…" : "Autofill Form + Attach Resume",
+          textContent: state.busy
+            ? "Working…"
+            : canAttachResume
+              ? "Autofill Form + Attach Resume"
+              : "Autofill Form from Profile",
           onClick: handleAutofill,
         })
       );
@@ -504,7 +524,11 @@
           "select",
           { id: "jt-status-select", "aria-label": "Application status" },
           STATUS_OPTIONS.map((st) =>
-            el("option", { value: st, selected: tracked.status === st, textContent: st })
+            el("option", {
+              value: st,
+              selected: tracked.status === st,
+              textContent: shared.formatStatusLabel(st),
+            })
           )
         );
 
@@ -632,9 +656,13 @@
     state.statusKind = "info";
     render();
 
+    const activeResumeId = shared.resolveActiveResumeId(
+      state.config?.selectedResumeId,
+      state.profileData
+    );
     const res = await sendMsg({
       type: "JT_AUTOFILL_TAB",
-      resumeId: state.config?.selectedResumeId || undefined,
+      resumeId: activeResumeId || undefined,
     });
     state.busy = false;
     if (!res.ok) {
@@ -664,6 +692,10 @@
     state.statusMsg = "";
     render();
 
+    const activeResumeId = shared.resolveActiveResumeId(
+      state.config?.selectedResumeId,
+      state.profileData
+    );
     const res = await sendMsg({
       type: "JT_SAVE_JOB",
       company: state.job.company,
@@ -673,6 +705,7 @@
       location: state.job.location || undefined,
       workMode: state.job.workMode || undefined,
       salaryRange: state.job.salary || undefined,
+      resumeId: activeResumeId || undefined,
     });
     state.busy = false;
     if (!res.ok) {
@@ -685,7 +718,7 @@
         status: res.data.status,
       };
       state.statusMsg = res.data.alreadyExists
-        ? `Already tracked (${res.data.status}).`
+        ? `Already tracked (${shared.formatStatusLabel(res.data.status)}).`
         : status === "APPLIED"
           ? "Logged Applied (7-day follow-up added in Radar)."
           : "Saved to Wishlist.";
@@ -710,7 +743,7 @@
       state.statusKind = "err";
     } else {
       state.tracked.status = res.data.status;
-      state.statusMsg = `Updated status to ${res.data.status}.`;
+      state.statusMsg = `Updated status to ${shared.formatStatusLabel(res.data.status)}.`;
       state.statusKind = "ok";
     }
     render();
@@ -844,6 +877,9 @@
         typeof changes.selectedResumeId.newValue === "string"
           ? changes.selectedResumeId.newValue.trim()
           : "";
+      render();
+    } else if (changes.autoAttachResume && state.config) {
+      state.config.autoAttachResume = changes.autoAttachResume.newValue !== false;
       render();
     }
   }

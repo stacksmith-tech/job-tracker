@@ -958,6 +958,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (msg.location) body.location = msg.location;
           if (msg.workMode) body.workMode = msg.workMode;
           if (msg.salaryRange) body.salaryRange = msg.salaryRange;
+          if (msg.resumeId !== undefined) body.resumeId = msg.resumeId;
           const data = await apiFetchJson("/api/extension/applications", {
             method: "POST",
             body: JSON.stringify(body),
@@ -975,6 +976,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (msg.location !== undefined) body.location = msg.location;
           if (msg.workMode !== undefined) body.workMode = msg.workMode;
           if (msg.salaryRange !== undefined) body.salaryRange = msg.salaryRange;
+          if (msg.resumeId !== undefined) body.resumeId = msg.resumeId;
           const data = await apiFetchJson("/api/extension/applications", {
             method: "PATCH",
             body: JSON.stringify(body),

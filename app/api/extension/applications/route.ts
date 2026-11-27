@@ -14,6 +14,8 @@ import {
   normalizeUrlKey,
 } from "@/lib/job-matcher";
 import { postingUrl } from "@/lib/job-url";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { getDefaultResume, getResumeForUser } from "@/lib/resumes";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +23,53 @@ const ALLOWED_STATUSES = new Set<string>(Object.values(ApplicationStatus));
 const ALLOWED_WORK_MODES = new Set<string>(Object.values(WorkMode));
 const MAX_LOCATION_LENGTH = 120;
 const MAX_SALARY_RANGE_LENGTH = 80;
+const MAX_RESUME_ID_LENGTH = 64;
+const EXTENSION_WRITE_RATE_LIMIT = 60;
+const EXTENSION_WRITE_WINDOW_MS = 60_000;
+
+function enforceWriteRateLimit(userId: string, headers: HeadersInit) {
+  const rate = checkRateLimit(`extension:applications:write:${userId}`, {
+    limit: EXTENSION_WRITE_RATE_LIMIT,
+    windowMs: EXTENSION_WRITE_WINDOW_MS,
+  });
+  if (!rate.allowed) {
+    const resHeaders = new Headers(headers);
+    resHeaders.set("Retry-After", String(rate.retryAfterSeconds));
+    return NextResponse.json(
+      { error: "Too many requests. Please try again shortly." },
+      { status: 429, headers: resHeaders }
+    );
+  }
+  return null;
+}
+
+function parseOptionalResumeId(
+  value: unknown
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (value === undefined || value === null || value === "") {
+    return { ok: true, value: null };
+  }
+  if (typeof value !== "string") {
+    return { ok: false, error: "Invalid resumeId." };
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return { ok: true, value: null };
+  }
+  if (trimmed.length > MAX_RESUME_ID_LENGTH) {
+    return { ok: false, error: "Invalid resumeId." };
+  }
+  return { ok: true, value: trimmed };
+}
+
+async function resolveOwnedResumeId(
+  userId: string,
+  rawResumeId: string | null
+): Promise<string | null> {
+  if (!rawResumeId) return null;
+  const resume = await getResumeForUser(userId, rawResumeId);
+  return resume?.id === rawResumeId ? resume.id : null;
+}
 
 async function parseJsonObject(
   request: Request
@@ -131,6 +180,12 @@ export async function GET(request: Request) {
       location: true,
       workMode: true,
       salaryRange: true,
+      resumeId: true,
+      timelineNotes: {
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: { body: true },
+      },
     },
   });
 
@@ -151,10 +206,11 @@ export async function GET(request: Request) {
           tracked: true,
           applicationId: found.id,
           status: found.status,
-          notes: found.notes ?? "",
+          notes: found.timelineNotes[0]?.body ?? found.notes ?? "",
           location: found.location ?? null,
           workMode: found.workMode ?? null,
           salaryRange: found.salaryRange ?? null,
+          resumeId: found.resumeId ?? null,
         }
       : { tracked: false },
     { status: 200, headers }
@@ -170,6 +226,9 @@ export async function POST(request: Request) {
       { status: 401, headers }
     );
   }
+
+  const rateLimited = enforceWriteRateLimit(userId, headers);
+  if (rateLimited) return rateLimited;
 
   const body = await parseJsonObject(request);
   if (!body) {
@@ -229,6 +288,15 @@ export async function POST(request: Request) {
     );
   }
 
+  const parsedResumeId =
+    body.resumeId !== undefined ? parseOptionalResumeId(body.resumeId) : null;
+  if (parsedResumeId && !parsedResumeId.ok) {
+    return NextResponse.json(
+      { error: parsedResumeId.error },
+      { status: 400, headers }
+    );
+  }
+
   const status = parseStatus(body.status, "WISHLIST");
   const updateIfExists = body.updateIfExists === true;
 
@@ -254,6 +322,12 @@ export async function POST(request: Request) {
       location: true,
       workMode: true,
       salaryRange: true,
+      resumeId: true,
+      timelineNotes: {
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: { body: true },
+      },
     },
   });
 
@@ -274,9 +348,23 @@ export async function POST(request: Request) {
         location?: string | null;
         workMode?: WorkMode | null;
         salaryRange?: string | null;
+        resumeId?: string | null;
       } = {};
-      if (notes !== null && notes !== duplicate.notes) {
-        patchData.notes = notes;
+      let hasTimelineNotes = duplicate.timelineNotes.length > 0;
+      const latestNote =
+        duplicate.timelineNotes[0]?.body ?? duplicate.notes ?? null;
+      if (notes !== null && notes !== latestNote) {
+        await prisma.applicationNote.create({
+          data: {
+            applicationId: duplicate.id,
+            userId,
+            body: notes,
+          },
+        });
+        hasTimelineNotes = true;
+      }
+      if (hasTimelineNotes && duplicate.notes !== null) {
+        patchData.notes = null;
       }
       if (
         body.location !== undefined &&
@@ -296,6 +384,24 @@ export async function POST(request: Request) {
       ) {
         patchData.salaryRange = parsedSalaryRange.value;
       }
+      let nextResumeId = duplicate.resumeId;
+      if (parsedResumeId && parsedResumeId.ok) {
+        if (parsedResumeId.value === null) {
+          if (duplicate.resumeId !== null) {
+            patchData.resumeId = null;
+            nextResumeId = null;
+          }
+        } else {
+          const ownedResumeId = await resolveOwnedResumeId(
+            userId,
+            parsedResumeId.value
+          );
+          if (ownedResumeId && ownedResumeId !== duplicate.resumeId) {
+            patchData.resumeId = ownedResumeId;
+            nextResumeId = ownedResumeId;
+          }
+        }
+      }
       if (Object.keys(patchData).length > 0) {
         await prisma.application.update({
           where: { id: duplicate.id },
@@ -307,6 +413,7 @@ export async function POST(request: Request) {
           ok: true,
           id: duplicate.id,
           status,
+          resumeId: nextResumeId,
           alreadyExists: true,
           updated: true,
         },
@@ -319,29 +426,51 @@ export async function POST(request: Request) {
         ok: true,
         id: duplicate.id,
         status: duplicate.status,
+        resumeId: duplicate.resumeId,
         alreadyExists: true,
       },
       { status: 200, headers }
     );
   }
 
+  let resolvedResumeId: string | null;
+  if (parsedResumeId && parsedResumeId.ok) {
+    resolvedResumeId = parsedResumeId.value
+      ? await resolveOwnedResumeId(userId, parsedResumeId.value)
+      : null;
+  } else {
+    resolvedResumeId = (await getDefaultResume(userId))?.id ?? null;
+  }
+
   const created = await createApplicationRecord(userId, {
     company,
     role,
     url,
-    notes,
+    notes: null,
     status,
     appliedAt: status === "APPLIED" ? new Date() : null,
     location: parsedLocation.value,
     workMode: parsedWorkMode.value,
     salaryRange: parsedSalaryRange.value,
+    resumeId: resolvedResumeId,
   });
+
+  if (notes) {
+    await prisma.applicationNote.create({
+      data: {
+        applicationId: created.id,
+        userId,
+        body: notes,
+      },
+    });
+  }
 
   return NextResponse.json(
     {
       ok: true,
       id: created.id,
       status: created.status,
+      resumeId: created.resumeId,
       alreadyExists: false,
     },
     { status: 201, headers }
@@ -357,6 +486,9 @@ export async function PATCH(request: Request) {
       { status: 401, headers }
     );
   }
+
+  const rateLimited = enforceWriteRateLimit(userId, headers);
+  if (rateLimited) return rateLimited;
 
   const body = await parseJsonObject(request);
   if (!body) {
@@ -423,6 +555,34 @@ export async function PATCH(request: Request) {
     );
   }
 
+  const parsedResumeId =
+    body.resumeId !== undefined ? parseOptionalResumeId(body.resumeId) : null;
+  if (parsedResumeId && !parsedResumeId.ok) {
+    return NextResponse.json(
+      { error: parsedResumeId.error },
+      { status: 400, headers }
+    );
+  }
+
+  let validatedResumeId: string | null | undefined = undefined;
+  if (parsedResumeId && parsedResumeId.ok) {
+    if (parsedResumeId.value === null) {
+      validatedResumeId = null;
+    } else {
+      const ownedResumeId = await resolveOwnedResumeId(
+        userId,
+        parsedResumeId.value
+      );
+      if (!ownedResumeId) {
+        return NextResponse.json(
+          { error: "Resume not found." },
+          { status: 400, headers }
+        );
+      }
+      validatedResumeId = ownedResumeId;
+    }
+  }
+
   const existing = await prisma.application.findFirst({
     where: { id, userId, archivedAt: null },
     select: {
@@ -432,6 +592,12 @@ export async function PATCH(request: Request) {
       location: true,
       workMode: true,
       salaryRange: true,
+      resumeId: true,
+      timelineNotes: {
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 1,
+        select: { body: true },
+      },
     },
   });
   if (!existing) {
@@ -452,13 +618,36 @@ export async function PATCH(request: Request) {
     location?: string | null;
     workMode?: WorkMode | null;
     salaryRange?: string | null;
+    resumeId?: string | null;
   } = {};
 
-  let nextNotes = existing.notes ?? "";
+  let hasTimelineNotes = existing.timelineNotes.length > 0;
+  const currentLatestNote =
+    existing.timelineNotes[0]?.body ?? existing.notes ?? "";
+  let nextNotes = currentLatestNote;
   if (typeof body.notes === "string") {
     const trimmed = body.notes.trim().slice(0, 2000);
-    updateData.notes = trimmed || null;
-    nextNotes = trimmed;
+    if (trimmed && trimmed !== currentLatestNote) {
+      await prisma.applicationNote.create({
+        data: {
+          applicationId: existing.id,
+          userId,
+          body: trimmed,
+        },
+      });
+      hasTimelineNotes = true;
+      nextNotes = trimmed;
+      if (existing.notes !== null) {
+        updateData.notes = null;
+      }
+    } else if (!trimmed && !hasTimelineNotes) {
+      if (existing.notes !== null) {
+        updateData.notes = null;
+      }
+      nextNotes = "";
+    } else if (hasTimelineNotes && existing.notes !== null) {
+      updateData.notes = null;
+    }
   }
 
   let nextLocation = existing.location;
@@ -479,6 +668,12 @@ export async function PATCH(request: Request) {
     nextSalaryRange = parsedSalaryRange.value;
   }
 
+  let nextResumeId = existing.resumeId;
+  if (validatedResumeId !== undefined) {
+    updateData.resumeId = validatedResumeId;
+    nextResumeId = validatedResumeId;
+  }
+
   if (Object.keys(updateData).length > 0) {
     await prisma.application.update({
       where: { id: existing.id },
@@ -495,6 +690,7 @@ export async function PATCH(request: Request) {
       location: nextLocation,
       workMode: nextWorkMode,
       salaryRange: nextSalaryRange,
+      resumeId: nextResumeId,
     },
     { status: 200, headers }
   );
