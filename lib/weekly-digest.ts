@@ -117,15 +117,25 @@ export function buildWeeklyDigestSummary(
   };
 }
 
+type AuthCleanupDb = {
+  session: {
+    deleteMany: typeof prisma.session.deleteMany;
+  };
+  passwordResetToken: {
+    deleteMany: typeof prisma.passwordResetToken.deleteMany;
+  };
+};
+
 export async function cleanupExpiredAuthRecords(
-  now: Date = new Date()
+  now: Date = new Date(),
+  db: AuthCleanupDb = prisma
 ): Promise<{ deletedSessions: number; deletedResetTokens: number }> {
   try {
     const [sessions, resetTokens] = await Promise.all([
-      prisma.session.deleteMany({
+      db.session.deleteMany({
         where: { expiresAt: { lt: now } },
       }),
-      prisma.passwordResetToken.deleteMany({
+      db.passwordResetToken.deleteMany({
         where: {
           OR: [{ expiresAt: { lt: now } }, { usedAt: { not: null } }],
         },

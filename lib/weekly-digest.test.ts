@@ -302,28 +302,79 @@ describe("weekly radar digest email rendering and delivery", () => {
   });
 
   it("piggybacks best-effort cleanup of expired sessions and expired/used reset tokens", async () => {
-    const sessionSpy = vi
-      .spyOn(prisma.session, "deleteMany")
-      .mockResolvedValueOnce({ count: 3 });
-    const tokenSpy = vi
-      .spyOn(prisma.passwordResetToken, "deleteMany")
-      .mockResolvedValueOnce({ count: 2 });
-
-    const cleaned = await cleanupExpiredAuthRecords(NOW);
-    expect(cleaned).toEqual({ deletedSessions: 3, deletedResetTokens: 2 });
-    expect(sessionSpy).toHaveBeenCalledWith({
-      where: { expiresAt: { lt: NOW } },
-    });
-    expect(tokenSpy).toHaveBeenCalledWith({
-      where: {
-        OR: [{ expiresAt: { lt: NOW } }, { usedAt: { not: null } }],
+    const user = await prisma.user.create({
+      data: {
+        email: "cleanup-test@example.com",
+        passwordHash: "scrypt$test$hash",
       },
     });
 
+    await prisma.session.createMany({
+      data: [
+        {
+          userId: user.id,
+          tokenHash: "sess_expired",
+          expiresAt: addDays(NOW, -1),
+        },
+        {
+          userId: user.id,
+          tokenHash: "sess_active",
+          expiresAt: addDays(NOW, 7),
+        },
+      ],
+    });
+
+    await prisma.passwordResetToken.createMany({
+      data: [
+        {
+          userId: user.id,
+          tokenHash: "tok_expired",
+          expiresAt: addDays(NOW, -1),
+          usedAt: null,
+        },
+        {
+          userId: user.id,
+          tokenHash: "tok_used",
+          expiresAt: addDays(NOW, 1),
+          usedAt: addDays(NOW, -1),
+        },
+        {
+          userId: user.id,
+          tokenHash: "tok_active",
+          expiresAt: addDays(NOW, 1),
+          usedAt: null,
+        },
+      ],
+    });
+
+    const cleaned = await cleanupExpiredAuthRecords(NOW);
+    expect(cleaned).toEqual({ deletedSessions: 1, deletedResetTokens: 2 });
+
+    const remainingSessions = await prisma.session.findMany({
+      where: { userId: user.id },
+      select: { tokenHash: true },
+    });
+    expect(remainingSessions.map((s) => s.tokenHash)).toEqual(["sess_active"]);
+
+    const remainingTokens = await prisma.passwordResetToken.findMany({
+      where: { userId: user.id },
+      select: { tokenHash: true },
+    });
+    expect(remainingTokens.map((t) => t.tokenHash)).toEqual(["tok_active"]);
+
     // Best-effort: swallows DB errors without throwing
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(prisma.session, "deleteMany").mockRejectedValueOnce(new Error("db down"));
-    await expect(cleanupExpiredAuthRecords(NOW)).resolves.toEqual({
+    const failingDb = {
+      session: {
+        deleteMany: vi.fn().mockRejectedValueOnce(new Error("db down")),
+      },
+      passwordResetToken: {
+        deleteMany: vi.fn().mockResolvedValueOnce({ count: 0 }),
+      },
+    };
+    await expect(
+      cleanupExpiredAuthRecords(NOW, failingDb as never)
+    ).resolves.toEqual({
       deletedSessions: 0,
       deletedResetTokens: 0,
     });
