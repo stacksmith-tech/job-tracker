@@ -10,7 +10,7 @@ export type ApplicationWriteData = {
   company: string;
   role: string;
   url: string | null;
-  notes: string | null;
+  notes?: string | null;
   status: ApplicationStatus;
   appliedAt: Date | null;
   resumeId?: string | null;
@@ -28,7 +28,13 @@ export async function createApplicationRecord(
   const appliedAt = resolveAppliedAt(data.status, data.appliedAt);
   const followUpAt = defaultFollowUpDate(data.status, appliedAt ?? new Date());
   return prisma.application.create({
-    data: { ...data, appliedAt, followUpAt, userId },
+    data: {
+      ...data,
+      notes: data.notes ?? null,
+      appliedAt,
+      followUpAt,
+      userId,
+    },
   });
 }
 
@@ -52,12 +58,33 @@ export async function updateApplicationRecord(
 ) {
   const existing = await prisma.application.findFirst({
     where: { id, userId },
-    select: { id: true },
+    select: {
+      id: true,
+      status: true,
+      appliedAt: true,
+      followUpAt: true,
+      notes: true,
+    },
   });
   if (!existing) return null;
+
+  const statusChanged = data.status !== existing.status;
+  const appliedAt = statusChanged
+    ? resolveAppliedAt(data.status, data.appliedAt, existing.appliedAt)
+    : data.appliedAt;
+  const followUpAt = statusChanged
+    ? resolveFollowUpOnStatusChange(data.status, existing.followUpAt)
+    : existing.followUpAt;
+  const notes = data.notes === undefined ? existing.notes : data.notes;
+
   return prisma.application.update({
     where: { id: existing.id },
-    data,
+    data: {
+      ...data,
+      notes,
+      appliedAt,
+      followUpAt,
+    },
   });
 }
 

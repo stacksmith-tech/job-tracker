@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import JSZip from "jszip";
+import { revalidatePath } from "next/cache";
 import { NextRequest } from "next/server";
+import { updateApplication } from "@/app/actions/applications";
+import {
+  changePasswordAction,
+  sendResetEmailForCurrentUserAction,
+} from "@/app/actions/auth";
+import { saveDiscoveredJob } from "@/app/actions/discover";
+import { importJobFromUrl } from "@/app/actions/import-url";
 import { extensionCorsHeaders, isAllowedExtensionOrigin } from "@/lib/api-token";
+import { toDateInputValue } from "@/lib/application-status";
 import { applicationsCsvHeaders } from "@/lib/applications-csv";
 import { sanitizeNextPath } from "@/lib/auth-validation";
+import { csvField, neutralizeCsvFormula, parseCsv, toCsv } from "@/lib/csv";
+import { prisma } from "@/lib/db";
 import { resolveAppOriginFrom } from "@/lib/email";
 import { normalizeUrlKey, rankDiscoveredJobs, type DiscoveredJob } from "@/lib/job-matcher";
 import {
@@ -315,5 +326,167 @@ describe("job URL deduplication and NaN-safe sorting", () => {
     const ranked = rankDiscoveredJobs([base, newer], null, [], { sort: "newest" });
     expect(ranked[0]?.externalId).toBe("b");
     expect(ranked[1]?.externalId).toBe("a");
+  });
+});
+
+describe("CSV formula injection neutralization (lib/csv)", () => {
+  it("prefixes spreadsheet formula triggers including after leading spaces", () => {
+    expect(neutralizeCsvFormula("=SUM(A1:A2)")).toBe("'=SUM(A1:A2)");
+    expect(neutralizeCsvFormula("+cmd|' /C calc'!A0")).toBe("'+cmd|' /C calc'!A0");
+    expect(neutralizeCsvFormula("-2+3+cmd|' /C calc'!A0")).toBe("'-2+3+cmd|' /C calc'!A0");
+    expect(neutralizeCsvFormula("@SUM(1+1)*cmd|' /C calc'!A0")).toBe(
+      "'@SUM(1+1)*cmd|' /C calc'!A0"
+    );
+    expect(neutralizeCsvFormula("\t=1+1")).toBe("'\t=1+1");
+    expect(neutralizeCsvFormula("\r=1+1")).toBe("'\r=1+1");
+    expect(neutralizeCsvFormula("   =HYPERLINK(\"https://evil.example\")")).toBe(
+      "'   =HYPERLINK(\"https://evil.example\")"
+    );
+  });
+
+  it("preserves plain negative numbers and benign cell values", () => {
+    expect(neutralizeCsvFormula("-10")).toBe("-10");
+    expect(neutralizeCsvFormula("-42.5")).toBe("-42.5");
+    expect(neutralizeCsvFormula("  -7")).toBe("  -7");
+    expect(neutralizeCsvFormula("$180k - $210k")).toBe("$180k - $210k");
+    expect(neutralizeCsvFormula("https://example.com/jobs/1")).toBe(
+      "https://example.com/jobs/1"
+    );
+    expect(csvField("=1+1,foo")).toBe("\"'=1+1,foo\"");
+
+    const parsed = parseCsv(toCsv([["company", "notes"], ["=EvilCo", "-10"]]));
+    expect(parsed[1]).toEqual(["'=EvilCo", "-10"]);
+  });
+});
+
+describe("UTC date input formatting (lib/application-status)", () => {
+  it("formats UTC dates without Western-hemisphere rollback", () => {
+    expect(toDateInputValue(new Date("2026-04-01T00:00:00.000Z"))).toBe("2026-04-01");
+    expect(toDateInputValue(new Date("2026-04-01T12:00:00.000Z"))).toBe("2026-04-01");
+    expect(toDateInputValue(new Date("2026-04-01T23:59:59.000Z"))).toBe("2026-04-01");
+    expect(toDateInputValue(null)).toBe("");
+  });
+});
+
+describe("action-level rate limiting", () => {
+  afterEach(() => {
+    resetRateLimits();
+    vi.restoreAllMocks();
+  });
+
+  it("rate limits importJobFromUrl after 20 attempts per 5 minutes", async () => {
+    for (let i = 0; i < 20; i += 1) {
+      const res = await importJobFromUrl("http://localhost/private");
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/valid public/i);
+      }
+    }
+    const blocked = await importJobFromUrl("https://boards.greenhouse.io/stripe/jobs/1");
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.error).toMatch(/too many/i);
+    }
+  });
+
+  it("rate limits sendResetEmailForCurrentUserAction after 5 attempts per 15 minutes", async () => {
+    vi.spyOn(prisma.user, "findUnique").mockResolvedValue(null);
+
+    for (let i = 0; i < 5; i += 1) {
+      const res = await sendResetEmailForCurrentUserAction();
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error).toMatch(/account not found/i);
+      }
+    }
+    const blocked = await sendResetEmailForCurrentUserAction();
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.error).toMatch(/too many/i);
+    }
+  });
+
+  it("rate limits changePasswordAction after 10 attempts per 15 minutes", async () => {
+    const emptyForm = new FormData();
+    for (let i = 0; i < 10; i += 1) {
+      const res = await changePasswordAction({}, emptyForm);
+      expect(res.fieldErrors?.currentPassword).toBeTruthy();
+    }
+    const blocked = await changePasswordAction({}, emptyForm);
+    expect(blocked.error).toMatch(/too many/i);
+  });
+});
+
+describe("edit-form automation, UTC noon appliedAt, and discover saves", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("stores appliedAt at UTC noon, preserves omitted notes, automates followUpAt on status change, and revalidates analytics", async () => {
+    vi.spyOn(prisma.application, "findFirst").mockResolvedValueOnce({
+      id: "app_edit_1",
+      status: "WISHLIST",
+      appliedAt: null,
+      followUpAt: null,
+      notes: "Existing legacy note",
+    } as never);
+    const updateSpy = vi
+      .spyOn(prisma.application, "update")
+      .mockResolvedValueOnce({ id: "app_edit_1" } as never);
+
+    const form = new FormData();
+    form.set("company", "Acme");
+    form.set("role", "Engineer");
+    form.set("status", "APPLIED");
+    form.set("appliedAt", "2026-04-01");
+    // Intentionally omit "notes" to confirm existing notes are preserved.
+
+    await expect(updateApplication("app_edit_1", {}, form)).rejects.toThrow(
+      "NEXT_REDIRECT"
+    );
+
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    const updateArg = updateSpy.mock.calls[0]?.[0];
+    expect(updateArg?.data.notes).toBe("Existing legacy note");
+    expect((updateArg?.data.appliedAt as Date).toISOString()).toBe(
+      "2026-04-01T12:00:00.000Z"
+    );
+    expect(updateArg?.data.followUpAt).toBeInstanceOf(Date);
+    expect(revalidatePath).toHaveBeenCalledWith("/applications/analytics");
+  });
+
+  it("saveDiscoveredJob attaches default resume, creates timeline ApplicationNote, and revalidates analytics", async () => {
+    vi.spyOn(prisma.application, "findMany").mockResolvedValueOnce([]);
+    vi.spyOn(prisma.resume, "findFirst").mockResolvedValueOnce({
+      id: "res_default",
+    } as never);
+    const createAppSpy = vi
+      .spyOn(prisma.application, "create")
+      .mockResolvedValueOnce({ id: "app_disc_1" } as never);
+    const createNoteSpy = vi
+      .spyOn(prisma.applicationNote, "create")
+      .mockResolvedValueOnce({ id: "note_1" } as never);
+
+    const res = await saveDiscoveredJob({
+      company: "Linear",
+      role: "Staff Engineer",
+      url: "https://linear.app/careers/staff",
+      status: "APPLIED",
+      note: "92% match — TypeScript, React",
+    });
+
+    expect(res).toEqual({ ok: true, id: "app_disc_1", alreadyExists: false });
+    expect(createAppSpy.mock.calls[0]?.[0]?.data).toMatchObject({
+      resumeId: "res_default",
+      notes: null,
+    });
+    expect(createNoteSpy).toHaveBeenCalledWith({
+      data: {
+        applicationId: "app_disc_1",
+        userId: "user_A",
+        body: "92% match — TypeScript, React",
+      },
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/applications/analytics");
   });
 });

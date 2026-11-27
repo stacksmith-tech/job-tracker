@@ -310,6 +310,16 @@ export async function changePasswordAction(
 ): Promise<AuthFormState> {
   const userId = await requireUserId();
 
+  const userLimit = checkRateLimit(`change-password:user:${userId}`, {
+    limit: 10,
+    windowMs: FIFTEEN_MINUTES_MS,
+  });
+  if (!userLimit.allowed) {
+    return {
+      error: "Too many password change attempts. Please wait a few minutes and try again.",
+    };
+  }
+
   const currentPassword =
     typeof formData.get("currentPassword") === "string"
       ? String(formData.get("currentPassword"))
@@ -390,6 +400,16 @@ export async function sendResetEmailForCurrentUserAction(): Promise<
   { ok: true; message: string } | { ok: false; error: string }
 > {
   const userId = await requireUserId();
+  const userLimit = checkRateLimit(`reset-self:user:${userId}`, {
+    limit: 5,
+    windowMs: FIFTEEN_MINUTES_MS,
+  });
+  if (!userLimit.allowed) {
+    return {
+      ok: false,
+      error: "Too many password reset requests. Please wait a few minutes and try again.",
+    };
+  }
   try {
     const user = await prisma.user.findUnique({
       where: { id: userId },

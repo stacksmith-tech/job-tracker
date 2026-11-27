@@ -386,4 +386,29 @@ describe("board actions round-trip through CSV upload", () => {
     expect(rows[0]?.salaryRange).toBe("$160k");
     expect(rows[0]?.interviewRound).toBe("Onsite");
   });
+
+  it("neutralizes CSV formula injection payloads on export while preserving plain negative numbers", async () => {
+    await prisma.application.create({
+      data: {
+        userId: USER_A,
+        company: "=HYPERLINK(\"https://evil.example\")",
+        role: "+cmd|' /C calc'!A0",
+        status: "WISHLIST",
+        notes: "  @SUM(1,1)",
+        salaryRange: "-10",
+      },
+    });
+
+    const csv = await loadApplicationsCsv(USER_A);
+    const parsed = parseCsv(csv);
+    const header = parsed[0] ?? [];
+    const row = parsed[1] ?? [];
+
+    expect(row[header.indexOf("company")]).toBe(
+      "'=HYPERLINK(\"https://evil.example\")"
+    );
+    expect(row[header.indexOf("role")]).toBe("'+cmd|' /C calc'!A0");
+    expect(row[header.indexOf("notes")]).toBe("'  @SUM(1,1)");
+    expect(row[header.indexOf("salaryRange")]).toBe("-10");
+  });
 });

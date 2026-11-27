@@ -1,7 +1,8 @@
 import type { ApplicationStatus, WorkMode } from "@prisma/client";
+import { GHOSTED_DAYS, isApplicationGhosted } from "@/lib/pipeline-radar";
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
-export const GHOST_THRESHOLD_DAYS = 14;
+export const GHOST_THRESHOLD_DAYS = GHOSTED_DAYS;
 export const VELOCITY_WEEKS = 8;
 
 export type AnalyticsApplicationInput = {
@@ -133,18 +134,9 @@ function toPct(numerator: number, denominator: number): number | null {
 
 function isGhostedApplication(
   app: AnalyticsApplicationInput,
-  nowMs: number
+  now: Date
 ): boolean {
-  if (app.status !== "APPLIED") return false;
-  if (app.interviewAt) return false;
-
-  const baseDate = app.appliedAt ?? app.createdAt;
-  const latestTouch =
-    app.lastFollowedUpAt && app.lastFollowedUpAt.getTime() > baseDate.getTime()
-      ? app.lastFollowedUpAt
-      : baseDate;
-
-  return nowMs - latestTouch.getTime() >= GHOST_THRESHOLD_DAYS * MS_PER_DAY;
+  return isApplicationGhosted(app, now);
 }
 
 export function computePipelineAnalytics(
@@ -152,7 +144,6 @@ export function computePipelineAnalytics(
   resumes: AnalyticsResumeInput[],
   now: Date = new Date()
 ): PipelineAnalytics {
-  const nowMs = now.getTime();
   const activeApps = applications.filter((app) => !app.archivedAt);
 
   const stageCounts: Record<ApplicationStatus, number> = {
@@ -237,7 +228,7 @@ export function computePipelineAnalytics(
     const modeKey: WorkModeKey = app.workMode ?? "UNSPECIFIED";
     workModeCounts[modeKey] += 1;
 
-    if (isGhostedApplication(app, nowMs)) {
+    if (isGhostedApplication(app, now)) {
       ghostCount += 1;
     }
 

@@ -9,6 +9,7 @@ function revalidateRadarViews(id?: string) {
   revalidatePath("/applications");
   revalidatePath("/applications/board");
   revalidatePath("/applications/radar");
+  revalidatePath("/applications/analytics");
   if (id) {
     revalidatePath(`/applications/${id}`);
   }
@@ -92,12 +93,12 @@ export async function updateFollowUpDate(id: string, formData: FormData) {
     const year = Number(match[1]);
     const month = Number(match[2]);
     const day = Number(match[3]);
-    const parsed = new Date(year, month - 1, day, 9, 0, 0);
+    const parsed = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
     if (
       Number.isNaN(parsed.getTime()) ||
-      parsed.getFullYear() !== year ||
-      parsed.getMonth() !== month - 1 ||
-      parsed.getDate() !== day
+      parsed.getUTCFullYear() !== year ||
+      parsed.getUTCMonth() !== month - 1 ||
+      parsed.getUTCDate() !== day
     ) {
       throw new Error("Enter a valid follow-up date.");
     }

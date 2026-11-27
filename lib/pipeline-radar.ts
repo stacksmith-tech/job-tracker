@@ -137,6 +137,31 @@ function wholeDaysBetween(earlier: Date, later: Date): number {
   return Math.max(0, Math.floor((later.getTime() - earlier.getTime()) / MS_PER_DAY));
 }
 
+export type GhostCheckInput = {
+  status: ApplicationStatus;
+  archivedAt: Date | null;
+  appliedAt: Date | null;
+  createdAt: Date;
+  lastFollowedUpAt?: Date | null;
+  interviewAt?: Date | null;
+};
+
+export function isApplicationGhosted(
+  app: GhostCheckInput,
+  now: Date = new Date()
+): boolean {
+  if (app.archivedAt || app.status !== "APPLIED") return false;
+  if (app.interviewAt) return false;
+
+  const baseDate = app.appliedAt ?? app.createdAt;
+  const latestTouch =
+    app.lastFollowedUpAt && app.lastFollowedUpAt.getTime() > baseDate.getTime()
+      ? app.lastFollowedUpAt
+      : baseDate;
+
+  return now.getTime() - latestTouch.getTime() >= GHOSTED_DAYS * MS_PER_DAY;
+}
+
 export function evaluateApplicationRadar(
   app: RadarApplicationInput,
   now: Date = new Date()
@@ -160,10 +185,7 @@ export function evaluateApplicationRadar(
     };
   }
 
-  const isGhosted =
-    app.status === "APPLIED" &&
-    daysSinceTouch >= GHOSTED_DAYS &&
-    (!app.followUpAt || app.followUpAt.getTime() <= now.getTime());
+  const isGhosted = isApplicationGhosted(app, now);
 
   // 1. Explicit follow-up date takes priority when set.
   if (app.followUpAt) {
@@ -191,7 +213,7 @@ export function evaluateApplicationRadar(
         urgency: "due_soon",
         daysSinceTouch,
         daysSinceApplied,
-        isGhosted: false,
+        isGhosted,
         reason: daysUntil === 1 ? "Follow-up due tomorrow" : `Follow-up due in ${daysUntil} days`,
         nextFollowUpAt: app.followUpAt,
         priorityScore: 500 - daysUntil * 10,
@@ -202,7 +224,7 @@ export function evaluateApplicationRadar(
       urgency: "scheduled",
       daysSinceTouch,
       daysSinceApplied,
-      isGhosted: false,
+      isGhosted,
       reason: `Check-in scheduled in ${daysUntil} days`,
       nextFollowUpAt: app.followUpAt,
       priorityScore: 100 - Math.min(daysUntil, 90),
@@ -245,7 +267,7 @@ export function evaluateApplicationRadar(
         urgency: "due_soon",
         daysSinceTouch,
         daysSinceApplied,
-        isGhosted: false,
+        isGhosted,
         reason:
           app.status === "WISHLIST"
             ? `Saved ${daysSinceTouch}d ago`
@@ -260,7 +282,7 @@ export function evaluateApplicationRadar(
     urgency: "scheduled",
     daysSinceTouch,
     daysSinceApplied,
-    isGhosted: false,
+    isGhosted,
     reason: null,
     nextFollowUpAt: impliedNext,
     priorityScore: 10,
@@ -406,22 +428,26 @@ export function computePipelineMetrics(
   let offerCount = 0;
 
   for (const app of applications) {
-    if (app.status !== "WISHLIST") {
-      submittedCount += 1;
-    }
-    if (app.status === "INTERVIEW" || app.status === "OFFER") {
-      respondedCount += 1;
-    }
-    if (app.status === "OFFER") {
-      offerCount += 1;
-    }
-
     if (app.archivedAt) {
       continue;
     }
 
     activeTotal += 1;
     stageCounts[app.status] += 1;
+
+    if (app.status !== "WISHLIST") {
+      submittedCount += 1;
+    }
+    if (
+      app.status === "INTERVIEW" ||
+      app.status === "OFFER" ||
+      app.status === "REJECTED"
+    ) {
+      respondedCount += 1;
+    }
+    if (app.status === "OFFER") {
+      offerCount += 1;
+    }
 
     if (isUpcomingInterviewCandidate(app, now)) {
       upcomingInterviewCount += 1;

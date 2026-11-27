@@ -36,6 +36,11 @@ export async function GET(
       location: true,
       url: true,
       notes: true,
+      timelineNotes: {
+        orderBy: { createdAt: "desc" },
+        take: 5,
+        select: { body: true },
+      },
     },
   });
 
@@ -52,6 +57,12 @@ export async function GET(
     );
   }
 
+  const noteParts = [
+    ...application.timelineNotes.map((note) => note.body.trim()),
+    application.notes?.trim() ?? "",
+  ].filter(Boolean);
+  const combinedNotes = noteParts.length > 0 ? noteParts.join("\n\n") : null;
+
   const ics = buildInterviewIcs({
     id: application.id,
     company: application.company,
@@ -60,7 +71,7 @@ export async function GET(
     interviewRound: application.interviewRound,
     location: application.location,
     url: application.url,
-    notes: application.notes,
+    notes: combinedNotes,
   });
 
   const filename = safeIcsFilename(application.company, application.role);

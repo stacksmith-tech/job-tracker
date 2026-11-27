@@ -82,12 +82,12 @@ function optionalDate(
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  const parsed = new Date(year, month - 1, day);
+  const parsed = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
   if (
     Number.isNaN(parsed.getTime()) ||
-    parsed.getFullYear() !== year ||
-    parsed.getMonth() !== month - 1 ||
-    parsed.getDate() !== day
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
   ) {
     return { ok: false, error: "Enter a valid date." };
   }
@@ -244,6 +244,7 @@ function revalidateApplication(id?: string) {
   revalidatePath("/applications");
   revalidatePath("/applications/board");
   revalidatePath("/applications/radar");
+  revalidatePath("/applications/analytics");
   if (id) {
     revalidatePath(`/applications/${id}`);
   }
@@ -285,10 +286,13 @@ export async function updateApplication(
   }
 
   const resumeId = await attachedResumeId(userId, formData);
+  const { notes: parsedNotes, ...restFields } = parsed.data;
+  const notes = formData.has("notes") ? parsedNotes : undefined;
 
   try {
     const updated = await updateApplicationRecord(userId, id, {
-      ...parsed.data,
+      ...restFields,
+      notes,
       resumeId,
     });
     if (!updated) {

@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { maxDuration as weeklyRadarMaxDuration } from "@/app/api/cron/weekly-radar/route";
+import { prisma } from "@/lib/db";
 import {
+  formatIsoWeek,
   renderWeeklyRadarDigestEmail,
   sendWeeklyRadarDigestEmail,
+  weeklyRadarIdempotencyKey,
 } from "@/lib/email";
 import {
   addDays,
@@ -10,6 +14,7 @@ import {
 } from "@/lib/pipeline-radar";
 import {
   buildWeeklyDigestSummary,
+  cleanupExpiredAuthRecords,
   isDigestDueForProfile,
   verifyCronBearerToken,
 } from "@/lib/weekly-digest";
@@ -257,7 +262,7 @@ describe("weekly radar digest email rendering and delivery", () => {
     expect(infoSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("sends via Resend API when RESEND_API_KEY is configured", async () => {
+  it("sends via Resend API with Idempotency-Key header when RESEND_API_KEY is configured", async () => {
     process.env.RESEND_API_KEY = "re_test_123";
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
@@ -267,15 +272,60 @@ describe("weekly radar digest email rendering and delivery", () => {
       [makeApp({ followUpAt: addDays(NOW, -1) })],
       NOW
     );
+    const idempotencyKey = weeklyRadarIdempotencyKey("user_A", NOW);
     const result = await sendWeeklyRadarDigestEmail({
       to: "user@example.com",
       name: "Ada",
       appUrl: "https://tracker.example.com",
       summary,
+      idempotencyKey,
     });
 
     expect(result).toEqual({ ok: true, mode: "resend" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.resend.com/emails");
+    const requestInit = fetchMock.mock.calls[0]?.[1];
+    expect((requestInit?.headers as Record<string, string>)["Idempotency-Key"]).toBe(
+      "weekly-radar/user_A/2026-W48"
+    );
+  });
+
+  it("exports maxDuration = 60 on cron route and builds stable ISO-week idempotency keys", () => {
+    expect(weeklyRadarMaxDuration).toBe(60);
+    expect(formatIsoWeek(new Date("2026-11-23T14:00:00.000Z"))).toBe("2026-W48");
+    expect(formatIsoWeek(new Date("2026-11-29T23:59:59.000Z"))).toBe("2026-W48");
+    expect(formatIsoWeek(new Date("2026-11-30T00:00:00.000Z"))).toBe("2026-W49");
+    expect(formatIsoWeek(new Date("2025-12-29T12:00:00.000Z"))).toBe("2026-W01");
+    expect(weeklyRadarIdempotencyKey("user_42", new Date("2026-11-23T14:00:00.000Z"))).toBe(
+      "weekly-radar/user_42/2026-W48"
+    );
+  });
+
+  it("piggybacks best-effort cleanup of expired sessions and expired/used reset tokens", async () => {
+    const sessionSpy = vi
+      .spyOn(prisma.session, "deleteMany")
+      .mockResolvedValueOnce({ count: 3 });
+    const tokenSpy = vi
+      .spyOn(prisma.passwordResetToken, "deleteMany")
+      .mockResolvedValueOnce({ count: 2 });
+
+    const cleaned = await cleanupExpiredAuthRecords(NOW);
+    expect(cleaned).toEqual({ deletedSessions: 3, deletedResetTokens: 2 });
+    expect(sessionSpy).toHaveBeenCalledWith({
+      where: { expiresAt: { lt: NOW } },
+    });
+    expect(tokenSpy).toHaveBeenCalledWith({
+      where: {
+        OR: [{ expiresAt: { lt: NOW } }, { usedAt: { not: null } }],
+      },
+    });
+
+    // Best-effort: swallows DB errors without throwing
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(prisma.session, "deleteMany").mockRejectedValueOnce(new Error("db down"));
+    await expect(cleanupExpiredAuthRecords(NOW)).resolves.toEqual({
+      deletedSessions: 0,
+      deletedResetTokens: 0,
+    });
   });
 });

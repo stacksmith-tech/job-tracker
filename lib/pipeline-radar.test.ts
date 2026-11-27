@@ -11,6 +11,7 @@ import {
   classifyPipelineRadar,
   computePipelineMetrics,
   evaluateApplicationRadar,
+  isApplicationGhosted,
   MS_PER_HOUR,
   type RadarApplicationInput,
 } from "@/lib/pipeline-radar";
@@ -84,22 +85,55 @@ describe("pipeline radar evaluation", () => {
     ).toBe("none");
   });
 
-  it("computes funnel metrics and response rate", () => {
+  it("computes funnel metrics and response rate aligned with analytics on active apps", () => {
     const apps = [
       makeApp({ id: "1", status: "WISHLIST", appliedAt: null }),
       makeApp({ id: "2", status: "APPLIED", appliedAt: addDays(NOW, -15) }),
       makeApp({ id: "3", status: "INTERVIEW", appliedAt: addDays(NOW, -6) }),
       makeApp({ id: "4", status: "OFFER", appliedAt: addDays(NOW, -10) }),
       makeApp({ id: "5", status: "REJECTED", appliedAt: addDays(NOW, -20) }),
+      makeApp({
+        id: "6",
+        status: "OFFER",
+        appliedAt: addDays(NOW, -25),
+        archivedAt: addDays(NOW, -1),
+      }),
     ];
 
     const metrics = computePipelineMetrics(apps, NOW);
     expect(metrics.activeTotal).toBe(5);
     expect(metrics.submittedCount).toBe(4);
-    expect(metrics.respondedCount).toBe(2);
-    expect(metrics.responseRatePct).toBe(50);
+    expect(metrics.respondedCount).toBe(3);
+    expect(metrics.responseRatePct).toBe(75);
     expect(metrics.ghostedCount).toBe(1);
     expect(metrics.offerCount).toBe(1);
+  });
+
+  it("excludes APPLIED rows with interviewAt or recent follow-up from 14-day ghost check", () => {
+    const withInterview = makeApp({
+      id: "with_interview",
+      status: "APPLIED",
+      appliedAt: addDays(NOW, -20),
+      interviewAt: addDays(NOW, 2),
+    });
+    const followedUp = makeApp({
+      id: "followed_up",
+      status: "APPLIED",
+      appliedAt: addDays(NOW, -20),
+      lastFollowedUpAt: addDays(NOW, -4),
+    });
+    const silent = makeApp({
+      id: "silent",
+      status: "APPLIED",
+      appliedAt: addDays(NOW, -15),
+    });
+
+    expect(isApplicationGhosted(withInterview, NOW)).toBe(false);
+    expect(evaluateApplicationRadar(withInterview, NOW).isGhosted).toBe(false);
+    expect(isApplicationGhosted(followedUp, NOW)).toBe(false);
+    expect(evaluateApplicationRadar(followedUp, NOW).isGhosted).toBe(false);
+    expect(isApplicationGhosted(silent, NOW)).toBe(true);
+    expect(evaluateApplicationRadar(silent, NOW).isGhosted).toBe(true);
   });
 
   it("generates personalized follow-up email drafts", () => {

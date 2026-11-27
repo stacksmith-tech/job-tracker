@@ -25,12 +25,30 @@ export type ImportApplicationsState = {
   errors?: ImportError[];
 };
 
+const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 function parseOptionalDate(
   value: string,
   label: string
 ): { ok: true; date: Date | null } | { ok: false; error: string } {
   const trimmed = value.trim();
   if (!trimmed) return { ok: true, date: null };
+  const dateOnly = ISO_DATE_ONLY_RE.exec(trimmed);
+  if (dateOnly) {
+    const year = Number(dateOnly[1]);
+    const month = Number(dateOnly[2]);
+    const day = Number(dateOnly[3]);
+    const parsed = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.getUTCFullYear() !== year ||
+      parsed.getUTCMonth() !== month - 1 ||
+      parsed.getUTCDate() !== day
+    ) {
+      return { ok: false, error: `${label} is not a valid date.` };
+    }
+    return { ok: true, date: parsed };
+  }
   const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) {
     return { ok: false, error: `${label} is not a valid date.` };
@@ -233,6 +251,7 @@ export async function importApplications(
   revalidatePath("/applications");
   revalidatePath("/applications/board");
   revalidatePath("/applications/radar");
+  revalidatePath("/applications/analytics");
 
   return {
     created: result.created,

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import {
   resolveAppOriginFrom,
   sendWeeklyRadarDigestEmail,
+  weeklyRadarIdempotencyKey,
   type WeeklyRadarDigestSummary,
 } from "@/lib/email";
 import {
@@ -116,10 +117,39 @@ export function buildWeeklyDigestSummary(
   };
 }
 
+export async function cleanupExpiredAuthRecords(
+  now: Date = new Date()
+): Promise<{ deletedSessions: number; deletedResetTokens: number }> {
+  try {
+    const [sessions, resetTokens] = await Promise.all([
+      prisma.session.deleteMany({
+        where: { expiresAt: { lt: now } },
+      }),
+      prisma.passwordResetToken.deleteMany({
+        where: {
+          OR: [{ expiresAt: { lt: now } }, { usedAt: { not: null } }],
+        },
+      }),
+    ]);
+    return {
+      deletedSessions: sessions.count,
+      deletedResetTokens: resetTokens.count,
+    };
+  } catch (error) {
+    console.error(
+      "[weekly-digest] Best-effort auth cleanup failed",
+      error instanceof Error ? error.name : "error"
+    );
+    return { deletedSessions: 0, deletedResetTokens: 0 };
+  }
+}
+
 export async function runWeeklyRadarDigest(
   now: Date = new Date(),
   options?: { appUrl?: string }
 ): Promise<WeeklyDigestRunResult> {
+  await cleanupExpiredAuthRecords(now);
+
   const cutoff = new Date(now.getTime() - DIGEST_COOLDOWN_MS);
   const profiles = await prisma.profile.findMany({
     where: {
@@ -215,6 +245,7 @@ export async function runWeeklyRadarDigest(
         name: profile.fullName?.trim() || user?.name?.trim() || null,
         appUrl,
         summary,
+        idempotencyKey: weeklyRadarIdempotencyKey(profile.userId, now),
       });
 
       if (!result.ok) {

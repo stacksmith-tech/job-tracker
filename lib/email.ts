@@ -150,7 +150,34 @@ export type SendWeeklyRadarDigestOptions = {
   name?: string | null;
   appUrl: string;
   summary: WeeklyRadarDigestSummary;
+  idempotencyKey?: string;
 };
+
+export function formatIsoWeek(date: Date): string {
+  const target = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+  );
+  const dayNum = target.getUTCDay() || 7;
+  target.setUTCDate(target.getUTCDate() + 4 - dayNum);
+  const isoYear = target.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1));
+  const weekNo = Math.ceil(
+    ((target.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7
+  );
+  return `${isoYear}-W${String(weekNo).padStart(2, "0")}`;
+}
+
+export function weeklyRadarIdempotencyKey(
+  userKey: string,
+  now: Date = new Date()
+): string {
+  const safeUser =
+    userKey
+      .trim()
+      .replace(/[^a-zA-Z0-9._:@-]/g, "_")
+      .slice(0, 180) || "user";
+  return `weekly-radar/${safeUser}/${formatIsoWeek(now)}`;
+}
 
 const MAX_DIGEST_ITEMS_PER_SECTION = 10;
 
@@ -394,12 +421,17 @@ export async function sendWeeklyRadarDigestEmail(
     return { ok: true, mode: "console" };
   }
 
+  const idempotencyKey =
+    options.idempotencyKey?.trim() ||
+    weeklyRadarIdempotencyKey(options.to.trim().toLowerCase());
+
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
       },
       body: JSON.stringify({
         from,

@@ -5,6 +5,10 @@ import {
   type AnalyticsApplicationInput,
   type AnalyticsResumeInput,
 } from "@/lib/analytics";
+import {
+  computePipelineMetrics,
+  type RadarApplicationInput,
+} from "@/lib/pipeline-radar";
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 // Wednesday, Nov 25, 2026 12:00 UTC -> Monday of current week is Nov 23, 2026
@@ -412,5 +416,100 @@ describe("computePipelineAnalytics", () => {
     expect(result.resumePerformance).toHaveLength(1);
     expect(result.resumePerformance[0]?.resumeId).toBe("r_1");
     expect(result.resumePerformance[0]?.interviewRatePct).toBe(100);
+  });
+
+  it("stays in exact metric parity with Radar computePipelineMetrics on the same pipeline", () => {
+    const sharedApps: Array<AnalyticsApplicationInput & RadarApplicationInput> = [
+      {
+        ...makeApp({ id: "w1", status: "WISHLIST", appliedAt: null }),
+        id: "w1",
+        role: "Engineer",
+        url: null,
+        followUpAt: null,
+        lastFollowedUpAt: null,
+      },
+      {
+        ...makeApp({ id: "a_ghost", status: "APPLIED", appliedAt: daysAgo(18) }),
+        id: "a_ghost",
+        role: "Engineer",
+        url: null,
+        followUpAt: new Date(NOW.getTime() + 2 * MS_PER_DAY),
+        lastFollowedUpAt: null,
+      },
+      {
+        ...makeApp({
+          id: "a_with_interview",
+          status: "APPLIED",
+          appliedAt: daysAgo(19),
+          interviewAt: daysAgo(2),
+        }),
+        id: "a_with_interview",
+        role: "Engineer",
+        url: null,
+        followUpAt: null,
+        lastFollowedUpAt: null,
+      },
+      {
+        ...makeApp({
+          id: "a_followed",
+          status: "APPLIED",
+          appliedAt: daysAgo(20),
+          lastFollowedUpAt: daysAgo(5),
+        }),
+        id: "a_followed",
+        role: "Engineer",
+        url: null,
+        followUpAt: null,
+        lastFollowedUpAt: daysAgo(5),
+      },
+      {
+        ...makeApp({ id: "i1", status: "INTERVIEW", appliedAt: daysAgo(10) }),
+        id: "i1",
+        role: "Engineer",
+        url: null,
+        followUpAt: null,
+        lastFollowedUpAt: null,
+      },
+      {
+        ...makeApp({ id: "o1", status: "OFFER", appliedAt: daysAgo(25) }),
+        id: "o1",
+        role: "Engineer",
+        url: null,
+        followUpAt: null,
+        lastFollowedUpAt: null,
+      },
+      {
+        ...makeApp({ id: "r1", status: "REJECTED", appliedAt: daysAgo(30) }),
+        id: "r1",
+        role: "Engineer",
+        url: null,
+        followUpAt: null,
+        lastFollowedUpAt: null,
+      },
+      {
+        ...makeApp({
+          id: "archived_offer",
+          status: "OFFER",
+          appliedAt: daysAgo(40),
+          archivedAt: daysAgo(3),
+        }),
+        id: "archived_offer",
+        role: "Engineer",
+        url: null,
+        followUpAt: null,
+        lastFollowedUpAt: null,
+      },
+    ];
+
+    const analytics = computePipelineAnalytics(sharedApps, [], NOW);
+    const radar = computePipelineMetrics(sharedApps, NOW);
+
+    expect(radar.activeTotal).toBe(analytics.kpis.totalActive);
+    expect(radar.submittedCount).toBe(analytics.kpis.appliedOrBeyond);
+    expect(radar.respondedCount).toBe(analytics.kpis.respondedCount);
+    expect(radar.responseRatePct).toBe(analytics.kpis.responseRatePct);
+    expect(radar.offerCount).toBe(analytics.kpis.offerCount);
+    expect(radar.ghostedCount).toBe(analytics.kpis.ghostCount);
+    expect(radar.stageCounts).toEqual(analytics.stageCounts);
   });
 });

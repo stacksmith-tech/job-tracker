@@ -10,6 +10,7 @@ import {
   normalizeUrlKey,
 } from "@/lib/job-matcher";
 import { postingUrl } from "@/lib/job-url";
+import { getDefaultResume } from "@/lib/resumes";
 
 const WORK_MODES: readonly WorkMode[] = ["REMOTE", "HYBRID", "ONSITE"];
 
@@ -90,21 +91,35 @@ export async function saveDiscoveredJob(
       return { ok: true, id: match.id, alreadyExists: true };
     }
 
+    const defaultResume = await getDefaultResume(userId);
+
     const created = await createApplicationRecord(userId, {
       company,
       role,
       url,
-      notes: note,
+      notes: null,
       status,
       appliedAt: status === "APPLIED" ? new Date() : null,
+      resumeId: defaultResume?.id ?? null,
       location,
       workMode,
       salaryRange,
     });
 
+    if (note) {
+      await prisma.applicationNote.create({
+        data: {
+          applicationId: created.id,
+          userId,
+          body: note,
+        },
+      });
+    }
+
     revalidatePath("/applications");
     revalidatePath("/applications/board");
     revalidatePath("/applications/radar");
+    revalidatePath("/applications/analytics");
     revalidatePath("/applications/discover");
 
     return { ok: true, id: created.id, alreadyExists: false };

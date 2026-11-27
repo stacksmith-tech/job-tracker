@@ -12,9 +12,24 @@ export const APPLICATION_CSV_COLUMNS = [
 
 export type ApplicationCsvColumn = (typeof APPLICATION_CSV_COLUMNS)[number];
 
+const FORMULA_INJECTION_RE = /^ *[=+\-@\t\r]/;
+const PLAIN_NEGATIVE_NUMBER_RE = /^ *-\d+(?:\.\d+)?$/;
+
+export function neutralizeCsvFormula(text: string): string {
+  if (!text) return text;
+  if (
+    FORMULA_INJECTION_RE.test(text) &&
+    !PLAIN_NEGATIVE_NUMBER_RE.test(text)
+  ) {
+    return `'${text}`;
+  }
+  return text;
+}
+
 export function csvField(value: string | Date | null | undefined) {
   if (value == null) return "";
-  const text = value instanceof Date ? value.toISOString() : String(value);
+  const raw = value instanceof Date ? value.toISOString() : String(value);
+  const text = neutralizeCsvFormula(raw);
   if (/[",\n\r]/.test(text)) {
     return `"${text.replace(/"/g, '""')}"`;
   }

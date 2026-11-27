@@ -8,6 +8,9 @@ import {
   fetchJobFromUrl,
   isSafePublicHttpUrl,
 } from "@/lib/job-url-import";
+import { checkRateLimit } from "@/lib/rate-limit";
+
+const FIVE_MINUTES_MS = 5 * 60 * 1000;
 
 export type ImportJobUrlResult =
   | {
@@ -28,6 +31,17 @@ export async function importJobFromUrl(
   rawUrl: string
 ): Promise<ImportJobUrlResult> {
   const userId = await requireUserId();
+  const userLimit = checkRateLimit(`import-url:user:${userId}`, {
+    limit: 20,
+    windowMs: FIVE_MINUTES_MS,
+  });
+  if (!userLimit.allowed) {
+    return {
+      ok: false,
+      error: "Too many URL import requests. Please wait a few minutes and try again.",
+    };
+  }
+
   const safe = isSafePublicHttpUrl(rawUrl);
   if (!safe) {
     return {
