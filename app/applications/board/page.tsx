@@ -41,6 +41,9 @@ export default async function ApplicationsBoardPage({
           archivedAt: archived ? { not: null } : null,
         },
         include: {
+          resume: {
+            select: { id: true, label: true, fileName: true },
+          },
           timelineNotes: {
             orderBy: { createdAt: "desc" },
             take: 15,
@@ -49,8 +52,6 @@ export default async function ApplicationsBoardPage({
         },
         orderBy: { updatedAt: "desc" },
       }),
-      db.application.count({ where: { userId, archivedAt: { not: null } } }),
-      db.application.count({ where: { userId, archivedAt: null } }),
       db.profile.findUnique({
         where: { userId },
         select: {
@@ -84,8 +85,13 @@ export default async function ApplicationsBoardPage({
     return <DatabaseUnavailable />;
   }
 
-  const [applications, archivedCount, activeCount, profile, allForMomentum] =
-    loaded.data;
+  const [applications, profile, allForMomentum] = loaded.data;
+  let activeCount = 0;
+  let archivedCount = 0;
+  for (const app of allForMomentum) {
+    if (app.archivedAt) archivedCount += 1;
+    else activeCount += 1;
+  }
   const now = new Date();
   const momentum = computeWeeklyMomentum(allForMomentum, now);
 
@@ -101,14 +107,6 @@ export default async function ApplicationsBoardPage({
       application.interviewAt &&
         application.interviewAt.getTime() >= now.getTime() - 2 * 60 * 60 * 1000
     );
-    const interviewLabel = application.interviewAt
-      ? application.interviewAt.toLocaleString("en-US", {
-          month: "short",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        })
-      : null;
 
     return {
       id: application.id,
@@ -119,9 +117,9 @@ export default async function ApplicationsBoardPage({
       location: application.location,
       workMode: application.workMode,
       salaryRange: application.salaryRange,
+      resume: application.resume,
       interviewAt: application.interviewAt?.toISOString() ?? null,
       interviewRound: application.interviewRound,
-      interviewLabel,
       isUpcomingInterview,
       dateLabel: formatApplicationDate(
         application.appliedAt,

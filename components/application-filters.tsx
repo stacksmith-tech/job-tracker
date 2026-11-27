@@ -1,4 +1,4 @@
-import type { ApplicationStatus } from "@prisma/client";
+import type { ApplicationStatus, WorkMode } from "@prisma/client";
 import {
   APPLICATION_STATUSES,
   statusLabel,
@@ -18,13 +18,15 @@ import Link from "next/link";
 export function ApplicationFilters({
   q,
   status,
+  workMode,
   archived = false,
 }: {
   q: string;
   status?: ApplicationStatus;
+  workMode?: WorkMode;
   archived?: boolean;
 }) {
-  const hasFilters = Boolean(q || status);
+  const hasFilters = Boolean(q || status || workMode);
 
   return (
     <form
@@ -33,6 +35,9 @@ export function ApplicationFilters({
       className="flex flex-col gap-2.5 rounded-lg border p-2.5 sm:flex-row sm:flex-wrap sm:items-end sm:gap-3 sm:p-3"
     >
       {archived ? <input type="hidden" name="archived" value="1" /> : null}
+      {workMode ? (
+        <input type="hidden" name="workMode" value={workMode} />
+      ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:min-w-48 sm:gap-2">
         <Label htmlFor="q">Search</Label>
         <Input

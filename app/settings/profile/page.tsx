@@ -62,8 +62,9 @@ export default async function ProfileSettingsPage() {
         </Link>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Profile</h1>
         <p className="text-sm text-muted-foreground">
-          Parsed from your resume with local heuristics — not AI. Company and
-          role on applications stay manual.
+          Parsed from your resume with local heuristics — no paid AI required.
+          Powers follow-up email drafts, Discover match scores, and Chrome
+          Extension autofill.
         </p>
       </div>
 

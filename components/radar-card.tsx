@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  useTransition,
-} from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import type { ApplicationStatus } from "@prisma/client";
 import {
@@ -28,6 +22,7 @@ import {
 } from "@/app/actions/radar";
 import { ArchiveApplicationButton } from "@/components/archive-application-button";
 import { CompanyAvatar } from "@/components/company-avatar";
+import { LocalDateTime } from "@/components/local-date-time";
 import { useToast } from "@/components/toast-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -57,7 +52,7 @@ export type RadarCardItem = {
   followUpDateValue: string;
   nextFollowUpLabel: string | null;
   lastFollowedUpLabel: string | null;
-  interviewAtLabel?: string | null;
+  interviewAtIso?: string | null;
   interviewRound?: string | null;
   draft: FollowUpDraft;
 };
@@ -69,7 +64,6 @@ export type UpcomingInterviewCardItem = {
   url: string | null;
   location: string | null;
   interviewAtIso: string;
-  interviewAtFallbackLabel: string;
   interviewRound: string | null;
   isHappeningNow: boolean;
   daysUntil: number;
@@ -82,40 +76,11 @@ function interviewTimingLabel(isHappeningNow: boolean, daysUntil: number): strin
   return `In ${daysUntil} days`;
 }
 
-const subscribeNoop = () => () => {};
-const getClientSnapshot = () => true;
-const getServerSnapshot = () => false;
-
-function formatLocalInterviewDate(iso: string, fallback: string): string {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return fallback;
-  return parsed.toLocaleString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  });
-}
-
 export function UpcomingInterviewCard({
   item,
 }: {
   item: UpcomingInterviewCardItem;
 }) {
-  const isClient = useSyncExternalStore(
-    subscribeNoop,
-    getClientSnapshot,
-    getServerSnapshot
-  );
-  const dateLabel = isClient
-    ? formatLocalInterviewDate(
-        item.interviewAtIso,
-        item.interviewAtFallbackLabel
-      )
-    : item.interviewAtFallbackLabel;
-
   return (
     <article className="animate-card-enter flex flex-col gap-3 rounded-xl border border-sky-500/35 bg-sky-500/5 p-3 shadow-xs transition-colors hover:border-sky-500/55 sm:flex-row sm:items-center sm:justify-between sm:p-4 dark:bg-sky-500/10">
       <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -149,13 +114,10 @@ export function UpcomingInterviewCard({
           </div>
           <p className="mt-0.5 text-sm text-muted-foreground">{item.role}</p>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <time
-              dateTime={item.interviewAtIso}
-              className="inline-flex items-center gap-1 font-medium text-foreground"
-            >
+            <span className="inline-flex items-center gap-1 font-medium text-foreground">
               <CalendarClock className="size-3.5 text-sky-600 dark:text-sky-400" />
-              {dateLabel}
-            </time>
+              <LocalDateTime iso={item.interviewAtIso} />
+            </span>
             {item.location ? (
               <span className="inline-flex items-center gap-1">
                 <MapPin className="size-3.5" />
@@ -369,12 +331,14 @@ export function RadarCard({
                 Next: {item.nextFollowUpLabel}
               </span>
             ) : null}
-            {item.interviewAtLabel ? (
+            {item.interviewAtIso ? (
               <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
                 <CalendarClock className="size-3.5" />
-                Interview
-                {item.interviewRound ? ` (${item.interviewRound})` : ""}:{" "}
-                {item.interviewAtLabel}
+                <span>
+                  Interview
+                  {item.interviewRound ? ` (${item.interviewRound})` : ""}:{" "}
+                  <LocalDateTime iso={item.interviewAtIso} />
+                </span>
               </span>
             ) : null}
             {item.lastFollowedUpLabel ? (

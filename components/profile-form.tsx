@@ -11,6 +11,13 @@ import { SubmitButton } from "@/components/submit-button";
 import { useToast } from "@/components/toast-provider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { ParsedProfile } from "@/lib/resume-profile";
 import { emptyParsedProfile } from "@/lib/resume-profile";
@@ -157,32 +164,46 @@ export function ProfileForm({
     <div className="flex flex-col gap-4">
       <form action={parseAction} className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-end gap-2">
-          {resumes.length >= 2 ? (
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-xs">
-              <Label htmlFor="parse-resume-id" className="text-xs">
-                Resume version to parse
-              </Label>
-              <select
-                id="parse-resume-id"
-                name="resumeId"
-                value={effectiveSelectedResumeId}
-                onChange={(event) => setSelectedResumeId(event.target.value)}
-                className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                {resumes.map((resume) => (
-                  <option key={resume.id} value={resume.id}>
-                    {resume.label}
-                    {resume.isDefault ? " (Default)" : ""} — {resume.fileName}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : effectiveSelectedResumeId ? (
+          {effectiveSelectedResumeId ? (
             <input
               type="hidden"
               name="resumeId"
               value={effectiveSelectedResumeId}
             />
+          ) : null}
+          {resumes.length >= 2 ? (
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-xs">
+              <Label htmlFor="parse-resume-id" className="text-xs">
+                Resume version to parse
+              </Label>
+              <Select
+                value={effectiveSelectedResumeId}
+                onValueChange={(next) => {
+                  if (next) setSelectedResumeId(next);
+                }}
+              >
+                <SelectTrigger id="parse-resume-id" className="w-full">
+                  <SelectValue>
+                    {(() => {
+                      const selected = resumes.find(
+                        (r) => r.id === effectiveSelectedResumeId
+                      );
+                      return selected
+                        ? `${selected.label}${selected.isDefault ? " (Default)" : ""} — ${selected.fileName}`
+                        : "Select resume";
+                    })()}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {resumes.map((resume) => (
+                    <SelectItem key={resume.id} value={resume.id}>
+                      {resume.label}
+                      {resume.isDefault ? " (Default)" : ""} — {resume.fileName}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           ) : null}
           <SubmitButton
             variant="outline"

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { WorkMode } from "@prisma/client";
 import {
   Banknote,
   CalendarPlus,
@@ -12,6 +11,7 @@ import {
 import { updateApplication } from "@/app/actions/applications";
 import { ApplicationForm } from "@/components/application-form";
 import { ApplicationNotes } from "@/components/application-notes";
+import { LocalDateTime } from "@/components/local-date-time";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -36,6 +36,7 @@ import {
   buildFollowUpDraft,
   evaluateApplicationRadar,
 } from "@/lib/pipeline-radar";
+import { workModeBadgeClass, workModeLabel } from "@/lib/work-mode-meta";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 import {
   listApplicationNotes,
@@ -43,28 +44,6 @@ import {
 } from "@/lib/application-notes";
 
 export const dynamic = "force-dynamic";
-
-function workModeLabel(mode: WorkMode): string {
-  switch (mode) {
-    case "REMOTE":
-      return "Remote";
-    case "HYBRID":
-      return "Hybrid";
-    case "ONSITE":
-      return "On-site";
-  }
-}
-
-function workModeBadgeClass(mode: WorkMode): string {
-  switch (mode) {
-    case "REMOTE":
-      return "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
-    case "HYBRID":
-      return "border-sky-500/35 bg-sky-500/10 text-sky-800 dark:text-sky-300";
-    case "ONSITE":
-      return "border-violet-500/35 bg-violet-500/10 text-violet-800 dark:text-violet-300";
-  }
-}
 
 export default async function ApplicationDetailPage({
   params,
@@ -252,19 +231,10 @@ export default async function ApplicationDetailPage({
               ) : null}
             </div>
             <p className="text-sm font-semibold text-foreground">
-              <time
-                dateTime={application.interviewAt.toISOString()}
-                suppressHydrationWarning
-              >
-                {application.interviewAt.toLocaleString("en-US", {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}
-              </time>
+              <LocalDateTime
+                iso={application.interviewAt.toISOString()}
+                variant="full"
+              />
             </p>
             {application.location ? (
               <p className="text-xs text-muted-foreground">

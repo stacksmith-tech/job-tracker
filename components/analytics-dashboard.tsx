@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
+  ArrowUpRight,
   BarChart3,
   Briefcase,
   Building2,
@@ -41,6 +42,7 @@ import type {
   WorkModeKey,
 } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
+import { WORK_MODE_META } from "@/lib/work-mode-meta";
 
 type StageStyle = {
   bar: string;
@@ -92,30 +94,11 @@ const FUNNEL_STAGE_STYLES: Record<FunnelStageKey | "REJECTED", StageStyle> = {
   },
 };
 
-const WORK_MODE_META: Record<
-  WorkModeKey,
-  { bar: string; icon: LucideIcon; iconColor: string }
-> = {
-  REMOTE: {
-    bar: "bg-sky-500 dark:bg-sky-400",
-    icon: Globe,
-    iconColor: "text-sky-600 dark:text-sky-400",
-  },
-  HYBRID: {
-    bar: "bg-amber-500 dark:bg-amber-400",
-    icon: Building2,
-    iconColor: "text-amber-600 dark:text-amber-400",
-  },
-  ONSITE: {
-    bar: "bg-emerald-500 dark:bg-emerald-400",
-    icon: MapPin,
-    iconColor: "text-emerald-600 dark:text-emerald-400",
-  },
-  UNSPECIFIED: {
-    bar: "bg-zinc-400 dark:bg-zinc-500",
-    icon: HelpCircle,
-    iconColor: "text-muted-foreground",
-  },
+const WORK_MODE_ICONS: Record<WorkModeKey, LucideIcon> = {
+  REMOTE: Globe,
+  HYBRID: Building2,
+  ONSITE: MapPin,
+  UNSPECIFIED: HelpCircle,
 };
 
 function formatPct(value: number | null): string {
@@ -333,127 +316,162 @@ export function AnalyticsDashboard({
                 stage.count > 0 ? Math.max(stage.barWidthPct, 4) : 0;
 
               return (
-                <button
+                <div
                   key={stage.stage}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() =>
-                    setSelectedStage((prev) =>
-                      prev === stage.stage ? null : stage.stage
-                    )
-                  }
-                  className={cn(
-                    "group flex w-full flex-col gap-1.5 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected && cn("border-border bg-muted/60 ring-1", style.ring)
-                  )}
+                  className="flex items-center gap-1.5"
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                    <span className="inline-flex items-center gap-2 font-medium">
-                      <span
-                        className={cn("size-2.5 shrink-0 rounded-full", style.dot)}
-                        aria-hidden="true"
-                      />
-                      <span>{stage.label}</span>
-                      {stage.stage === "APPLIED" &&
-                      stage.currentCount !== stage.count ? (
-                        <span className="hidden text-xs font-normal text-muted-foreground sm:inline">
-                          ({stage.currentCount} awaiting)
-                        </span>
-                      ) : null}
-                      {stage.stage === "INTERVIEW" &&
-                      stage.currentCount !== stage.count ? (
-                        <span className="hidden text-xs font-normal text-muted-foreground sm:inline">
-                          ({stage.currentCount} active)
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="inline-flex items-center gap-2 tabular-nums">
-                      <span className="font-semibold">{stage.count}</span>
-                      <span className="w-12 text-right text-xs text-muted-foreground">
-                        {stage.stage === "WISHLIST"
-                          ? kpis.totalActive > 0
-                            ? `${Math.round((stage.count / kpis.totalActive) * 100)}%`
-                            : "0%"
-                          : formatPct(stage.pctOfApplied)}
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() =>
+                      setSelectedStage((prev) =>
+                        prev === stage.stage ? null : stage.stage
+                      )
+                    }
+                    className={cn(
+                      "group flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      isSelected &&
+                        cn("border-border bg-muted/60 ring-1", style.ring)
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                      <span className="inline-flex items-center gap-2 font-medium">
+                        <span
+                          className={cn(
+                            "size-2.5 shrink-0 rounded-full",
+                            style.dot
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span>{stage.label}</span>
+                        {stage.stage === "APPLIED" &&
+                        stage.currentCount !== stage.count ? (
+                          <span className="hidden text-xs font-normal text-muted-foreground sm:inline">
+                            ({stage.currentCount} awaiting)
+                          </span>
+                        ) : null}
+                        {stage.stage === "INTERVIEW" &&
+                        stage.currentCount !== stage.count ? (
+                          <span className="hidden text-xs font-normal text-muted-foreground sm:inline">
+                            ({stage.currentCount} active)
+                          </span>
+                        ) : null}
                       </span>
-                    </span>
-                  </div>
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                    <div
-                      style={{ width: `${widthPct}%` }}
-                      className={cn(
-                        "h-full rounded-full transition-all duration-500",
-                        style.bar
-                      )}
-                    />
-                  </div>
-                </button>
+                      <span className="inline-flex items-center gap-2 tabular-nums">
+                        <span className="font-semibold">{stage.count}</span>
+                        <span className="w-12 text-right text-xs text-muted-foreground">
+                          {stage.stage === "WISHLIST"
+                            ? kpis.totalActive > 0
+                              ? `${Math.round((stage.count / kpis.totalActive) * 100)}%`
+                              : "0%"
+                            : formatPct(stage.pctOfApplied)}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        style={{ width: `${widthPct}%` }}
+                        className={cn(
+                          "h-full rounded-full transition-all duration-500",
+                          style.bar
+                        )}
+                      />
+                    </div>
+                  </button>
+                  <Link
+                    href={`/applications?status=${stage.stage}`}
+                    aria-label={`View ${stage.label} applications`}
+                    title={`Filter list by ${stage.label}`}
+                    className={cn(
+                      buttonVariants({ variant: "ghost", size: "icon-sm" }),
+                      "shrink-0 text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
               );
             })}
           </div>
 
           {/* Rejected alongside */}
           <div className="border-t pt-3">
-            <button
-              type="button"
-              aria-pressed={selectedStage === "REJECTED"}
-              onClick={() =>
-                setSelectedStage((prev) =>
-                  prev === "REJECTED" ? null : "REJECTED"
-                )
-              }
-              className={cn(
-                "flex w-full flex-col gap-1.5 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                selectedStage === "REJECTED" &&
-                  cn("border-border bg-muted/60 ring-1", FUNNEL_STAGE_STYLES.REJECTED.ring)
-              )}
-            >
-              <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                <span className="inline-flex items-center gap-2 font-medium">
-                  <span
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={selectedStage === "REJECTED"}
+                onClick={() =>
+                  setSelectedStage((prev) =>
+                    prev === "REJECTED" ? null : "REJECTED"
+                  )
+                }
+                className={cn(
+                  "flex min-w-0 flex-1 flex-col gap-1.5 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  selectedStage === "REJECTED" &&
+                    cn(
+                      "border-border bg-muted/60 ring-1",
+                      FUNNEL_STAGE_STYLES.REJECTED.ring
+                    )
+                )}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <span
+                      className={cn(
+                        "size-2.5 shrink-0 rounded-full",
+                        FUNNEL_STAGE_STYLES.REJECTED.dot
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span>{rejectedStage.label}</span>
+                    <span className="text-xs font-normal text-muted-foreground">
+                      (closed out)
+                    </span>
+                  </span>
+                  <span className="inline-flex items-center gap-2 tabular-nums">
+                    <span className="font-semibold">{rejectedStage.count}</span>
+                    <span className="w-12 text-right text-xs text-muted-foreground">
+                      {formatPct(rejectedStage.pctOfApplied)}
+                    </span>
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    style={{
+                      width: `${
+                        rejectedStage.count > 0
+                          ? Math.max(rejectedStage.barWidthPct, 4)
+                          : 0
+                      }%`,
+                    }}
                     className={cn(
-                      "size-2.5 shrink-0 rounded-full",
-                      FUNNEL_STAGE_STYLES.REJECTED.dot
+                      "h-full rounded-full transition-all duration-500",
+                      FUNNEL_STAGE_STYLES.REJECTED.bar
                     )}
-                    aria-hidden="true"
                   />
-                  <span>{rejectedStage.label}</span>
-                  <span className="text-xs font-normal text-muted-foreground">
-                    (closed out)
-                  </span>
-                </span>
-                <span className="inline-flex items-center gap-2 tabular-nums">
-                  <span className="font-semibold">{rejectedStage.count}</span>
-                  <span className="w-12 text-right text-xs text-muted-foreground">
-                    {formatPct(rejectedStage.pctOfApplied)}
-                  </span>
-                </span>
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  style={{
-                    width: `${
-                      rejectedStage.count > 0
-                        ? Math.max(rejectedStage.barWidthPct, 4)
-                        : 0
-                    }%`,
-                  }}
-                  className={cn(
-                    "h-full rounded-full transition-all duration-500",
-                    FUNNEL_STAGE_STYLES.REJECTED.bar
-                  )}
-                />
-              </div>
-            </button>
+                </div>
+              </button>
+              <Link
+                href="/applications?status=REJECTED"
+                aria-label="View Rejected applications"
+                title="Filter list by Rejected"
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "icon-sm" }),
+                  "shrink-0 text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <ArrowUpRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            </div>
           </div>
 
-          {selectedStageDetail ? (
+          {selectedStageDetail && selectedStage ? (
             <div
               role="status"
               aria-live="polite"
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={cn(
                     "inline-flex items-center rounded-full border px-2 py-0.5 font-medium",
@@ -466,14 +484,23 @@ export function AnalyticsDashboard({
                   {selectedStageDetail.style.description}
                 </span>
               </div>
-              <span className="font-medium tabular-nums text-foreground">
-                {selectedStageDetail.count}{" "}
-                {selectedStageDetail.count === 1 ? "role" : "roles"}
-                {selectedStageDetail.pctOfApplied !== null &&
-                selectedStage !== "WISHLIST"
-                  ? ` (${selectedStageDetail.pctOfApplied}% of applied)`
-                  : ""}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className="font-medium tabular-nums text-foreground">
+                  {selectedStageDetail.count}{" "}
+                  {selectedStageDetail.count === 1 ? "role" : "roles"}
+                  {selectedStageDetail.pctOfApplied !== null &&
+                  selectedStage !== "WISHLIST"
+                    ? ` (${selectedStageDetail.pctOfApplied}% of applied)`
+                    : ""}
+                </span>
+                <Link
+                  href={`/applications?status=${selectedStage}`}
+                  className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                >
+                  View in List
+                  <ArrowUpRight className="size-3" aria-hidden="true" />
+                </Link>
+              </div>
             </div>
           ) : null}
         </CardContent>
@@ -644,7 +671,7 @@ export function AnalyticsDashboard({
                     style={{ width: `${(item.count / kpis.totalActive) * 100}%` }}
                     className={cn(
                       "h-full transition-all duration-500",
-                      WORK_MODE_META[item.mode].bar
+                      WORK_MODE_META[item.mode].barClass
                     )}
                     title={`${item.label}: ${item.count} (${item.pct}%)`}
                   />
@@ -652,19 +679,29 @@ export function AnalyticsDashboard({
               })}
             </div>
 
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
               {workModes.map((item) => {
                 const meta = WORK_MODE_META[item.mode];
-                const Icon = meta.icon;
-                return (
-                  <div key={item.mode} className="flex flex-col gap-1">
+                const Icon = WORK_MODE_ICONS[item.mode];
+                const isFilterable = item.mode !== "UNSPECIFIED";
+                const rowContent = (
+                  <>
                     <div className="flex items-center justify-between text-xs sm:text-sm">
                       <span className="inline-flex items-center gap-2 font-medium">
                         <Icon
-                          className={cn("size-3.5 shrink-0", meta.iconColor)}
+                          className={cn(
+                            "size-3.5 shrink-0",
+                            meta.iconColorClass
+                          )}
                           aria-hidden="true"
                         />
                         <span>{item.label}</span>
+                        {isFilterable ? (
+                          <ArrowUpRight
+                            className="size-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                            aria-hidden="true"
+                          />
+                        ) : null}
                       </span>
                       <span className="tabular-nums text-muted-foreground">
                         <span className="font-semibold text-foreground">
@@ -680,10 +717,31 @@ export function AnalyticsDashboard({
                         }}
                         className={cn(
                           "h-full rounded-full transition-all duration-500",
-                          meta.bar
+                          meta.barClass
                         )}
                       />
                     </div>
+                  </>
+                );
+
+                if (isFilterable) {
+                  return (
+                    <Link
+                      key={item.mode}
+                      href={`/applications?workMode=${item.mode}`}
+                      className="group -mx-2 flex flex-col gap-1 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {rowContent}
+                    </Link>
+                  );
+                }
+
+                return (
+                  <div
+                    key={item.mode}
+                    className="-mx-2 flex flex-col gap-1 rounded-lg px-2 py-1.5"
+                  >
+                    {rowContent}
                   </div>
                 );
               })}

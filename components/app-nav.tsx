@@ -209,7 +209,7 @@ export function AppNav({
                 >
                   <span>{tab.label}</span>
                   {tab.href === "/applications/radar" && radarCount > 0 ? (
-                    <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">
+                    <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-semibold text-white">
                       {radarCount}
                       <span className="sr-only"> follow-ups due</span>
                     </span>
@@ -515,7 +515,7 @@ export function AppNav({
                 aria-current={active ? "page" : undefined}
                 onClick={() => setMobileMenuOpen(false)}
                 className={cn(
-                  "relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active
                     ? "bg-muted text-foreground"
                     : "text-muted-foreground hover:text-foreground"
@@ -524,13 +524,13 @@ export function AppNav({
                 <span className="relative">
                   <Icon aria-hidden="true" className="size-4" />
                   {tab.href === "/applications/radar" && radarCount > 0 ? (
-                    <span className="absolute -top-1.5 -right-2.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white">
+                    <span className="absolute -top-1.5 -right-2.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[10px] font-semibold text-white">
                       {radarCount}
                       <span className="sr-only"> follow-ups due</span>
                     </span>
                   ) : null}
                 </span>
-                <span>{tab.label}</span>
+                <span className="max-w-full truncate">{tab.label}</span>
               </Link>
             );
           })}

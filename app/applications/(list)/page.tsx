@@ -1,11 +1,12 @@
 import Link from "next/link";
 import type { ApplicationStatus, WorkMode } from "@prisma/client";
-import { CalendarPlus, MapPin } from "lucide-react";
+import { Calendar, CalendarPlus, FileText, MapPin } from "lucide-react";
 import { ApplicationFilters } from "@/components/application-filters";
 import { ArchiveApplicationButton } from "@/components/archive-application-button";
 import { CompanyAvatar } from "@/components/company-avatar";
 import { DeleteApplicationButton } from "@/components/delete-application-button";
 import { ImportCsvForm } from "@/components/import-csv-form";
+import { LocalDateTime } from "@/components/local-date-time";
 import { MomentumStrip } from "@/components/momentum-strip";
 import { RestoreApplicationButton } from "@/components/restore-application-button";
 import { VisitLink } from "@/components/visit-link";
@@ -41,11 +42,14 @@ import { requireUserId } from "@/lib/current-user";
 import { runDb } from "@/lib/db";
 import { computeWeeklyMomentum } from "@/lib/momentum";
 import { evaluateApplicationRadar } from "@/lib/pipeline-radar";
+import {
+  WORK_MODES,
+  workModeBadgeClass,
+  workModeLabel,
+} from "@/lib/work-mode-meta";
 import { DatabaseUnavailable } from "@/components/database-unavailable";
 
 export const dynamic = "force-dynamic";
-
-const WORK_MODES: readonly WorkMode[] = ["REMOTE", "HYBRID", "ONSITE"];
 
 function parseWorkModeFilter(
   raw: string | string[] | undefined
@@ -56,28 +60,6 @@ function parseWorkModeFilter(
   return (WORK_MODES as readonly string[]).includes(normalized)
     ? (normalized as WorkMode)
     : undefined;
-}
-
-function workModeLabel(mode: WorkMode): string {
-  switch (mode) {
-    case "REMOTE":
-      return "Remote";
-    case "HYBRID":
-      return "Hybrid";
-    case "ONSITE":
-      return "On-site";
-  }
-}
-
-function workModeBadgeClass(mode: WorkMode): string {
-  switch (mode) {
-    case "REMOTE":
-      return "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
-    case "HYBRID":
-      return "border-sky-500/35 bg-sky-500/10 text-sky-800 dark:text-sky-300";
-    case "ONSITE":
-      return "border-violet-500/35 bg-violet-500/10 text-violet-800 dark:text-violet-300";
-  }
 }
 
 function listFilterHref(options: {
@@ -98,15 +80,6 @@ function listFilterHref(options: {
 function isUpcomingInterview(interviewAt: Date | null, now: Date): boolean {
   if (!interviewAt) return false;
   return interviewAt.getTime() >= now.getTime() - 2 * 60 * 60 * 1000;
-}
-
-function formatShortInterview(date: Date): string {
-  return date.toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
 }
 
 export default async function ApplicationsPage({
@@ -132,10 +105,13 @@ export default async function ApplicationsPage({
     Promise.all([
       db.application.findMany({
         where,
+        include: {
+          resume: {
+            select: { id: true, label: true, fileName: true },
+          },
+        },
         orderBy: { createdAt: "desc" },
       }),
-      db.application.count({ where: { userId, archivedAt: null } }),
-      db.application.count({ where: { userId, archivedAt: { not: null } } }),
       db.application.findMany({
         where: { userId },
         select: {
@@ -157,7 +133,13 @@ export default async function ApplicationsPage({
   if (!loaded.ok) {
     return <DatabaseUnavailable />;
   }
-  const [applications, activeCount, archivedCount, allForMomentum] = loaded.data;
+  const [applications, allForMomentum] = loaded.data;
+  let activeCount = 0;
+  let archivedCount = 0;
+  for (const app of allForMomentum) {
+    if (app.archivedAt) archivedCount += 1;
+    else activeCount += 1;
+  }
   const totalCount = archived ? archivedCount : activeCount;
   const now = new Date();
   const momentum = computeWeeklyMomentum(allForMomentum, now);
@@ -224,9 +206,10 @@ export default async function ApplicationsPage({
           {activeCount + archivedCount > 0 ? (
             <div className="flex flex-col gap-3">
               <ApplicationFilters
-                key={`${q}::${status ?? "ALL"}::${archived ? "1" : "0"}`}
+                key={`${q}::${status ?? "ALL"}::${workMode ?? "ALL"}::${archived ? "1" : "0"}`}
                 q={q}
                 status={status}
+                workMode={workMode}
                 archived={archived}
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -393,21 +376,37 @@ export default async function ApplicationsPage({
                             {application.location}
                           </Badge>
                         ) : null}
-                        {upcomingInterview && application.interviewAt ? (
+                        {application.resume ? (
                           <a
-                            href={`/api/applications/${application.id}/calendar`}
-                            download
-                            title="Download calendar invite (.ics)"
-                            className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-900 hover:bg-sky-500/20 dark:text-sky-200"
+                            href={`/api/resumes/${application.resume.id}`}
+                            title={`Download ${application.resume.fileName}`}
+                            className="inline-flex max-w-[12rem] items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
                           >
-                            <CalendarPlus aria-hidden="true" className="size-3" />
-                            <span suppressHydrationWarning>
+                            <FileText
+                              aria-hidden="true"
+                              className="size-2.5 shrink-0 text-muted-foreground"
+                            />
+                            <span className="truncate">
+                              {application.resume.label}
+                            </span>
+                          </a>
+                        ) : null}
+                        {upcomingInterview && application.interviewAt ? (
+                          <Badge
+                            variant="outline"
+                            className="border-sky-500/35 bg-sky-500/15 text-[11px] font-medium text-sky-900 dark:text-sky-200"
+                          >
+                            <Calendar aria-hidden="true" className="mr-1 size-2.5 shrink-0" />
+                            <span>
                               {application.interviewRound
                                 ? `${application.interviewRound} · `
                                 : ""}
-                              {formatShortInterview(application.interviewAt)}
+                              <LocalDateTime
+                                iso={application.interviewAt.toISOString()}
+                                variant="compact"
+                              />
                             </span>
-                          </a>
+                          </Badge>
                         ) : null}
                         {archived ? (
                           <Badge variant="outline">Archived</Badge>
@@ -428,6 +427,23 @@ export default async function ApplicationsPage({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        {application.interviewAt ? (
+                          <a
+                            href={`/api/applications/${application.id}/calendar`}
+                            download
+                            title="Add interview to calendar (.ics)"
+                            className={buttonVariants({
+                              variant: "outline",
+                              size: "xs",
+                            })}
+                          >
+                            <CalendarPlus
+                              aria-hidden="true"
+                              className="size-3"
+                            />
+                            .ics
+                          </a>
+                        ) : null}
                         <VisitLink url={application.url} size="xs" />
                         <Link
                           href={`/applications/${application.id}`}
@@ -507,6 +523,7 @@ export default async function ApplicationsPage({
                             {application.workMode ||
                             application.location ||
                             application.salaryRange ||
+                            application.resume ||
                             (upcomingInterview && application.interviewAt) ? (
                               <div className="mt-1 flex flex-wrap items-center gap-1">
                                 {application.workMode ? (
@@ -539,27 +556,41 @@ export default async function ApplicationsPage({
                                     </span>
                                   </Badge>
                                 ) : null}
+                                {application.resume ? (
+                                  <a
+                                    href={`/api/resumes/${application.resume.id}`}
+                                    title={`Download ${application.resume.fileName}`}
+                                    className="inline-flex max-w-[11rem] items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+                                  >
+                                    <FileText
+                                      aria-hidden="true"
+                                      className="size-2.5 shrink-0 text-muted-foreground"
+                                    />
+                                    <span className="truncate">
+                                      {application.resume.label}
+                                    </span>
+                                  </a>
+                                ) : null}
                                 {upcomingInterview &&
                                 application.interviewAt ? (
-                                  <a
-                                    href={`/api/applications/${application.id}/calendar`}
-                                    download
-                                    title="Download interview calendar invite (.ics)"
-                                    className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-900 hover:bg-sky-500/20 dark:text-sky-200"
+                                  <Badge
+                                    variant="outline"
+                                    className="border-sky-500/35 bg-sky-500/15 text-[11px] font-medium text-sky-900 dark:text-sky-200"
                                   >
-                                    <CalendarPlus
+                                    <Calendar
                                       aria-hidden="true"
-                                      className="size-3 shrink-0"
+                                      className="mr-1 size-2.5 shrink-0"
                                     />
-                                    <span suppressHydrationWarning>
+                                    <span>
                                       {application.interviewRound
                                         ? `${application.interviewRound} · `
                                         : ""}
-                                      {formatShortInterview(
-                                        application.interviewAt
-                                      )}
+                                      <LocalDateTime
+                                        iso={application.interviewAt.toISOString()}
+                                        variant="compact"
+                                      />
                                     </span>
-                                  </a>
+                                  </Badge>
                                 ) : null}
                               </div>
                             ) : null}

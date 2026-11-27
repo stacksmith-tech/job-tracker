@@ -57,18 +57,6 @@ function formatShortDate(date: Date | null): string | null {
   });
 }
 
-function formatUtcInterviewDate(date: Date): string {
-  return date.toLocaleString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "UTC",
-    timeZoneName: "short",
-  });
-}
-
 export default async function PipelineRadarPage() {
   const userId = await requireUserId();
 
@@ -109,7 +97,6 @@ export default async function PipelineRadarPage() {
       url: entry.application.url,
       location: entry.location,
       interviewAtIso: entry.interviewAt.toISOString(),
-      interviewAtFallbackLabel: formatUtcInterviewDate(entry.interviewAt),
       interviewRound: entry.interviewRound,
       isHappeningNow: entry.isHappeningNow,
       daysUntil: entry.daysUntil,
@@ -136,9 +123,7 @@ export default async function PipelineRadarPage() {
           app.followUpAt ?? evaluation.nextFollowUpAt
         ),
         lastFollowedUpLabel: formatShortDate(app.lastFollowedUpAt),
-        interviewAtLabel: app.interviewAt
-          ? formatUtcInterviewDate(app.interviewAt)
-          : null,
+        interviewAtIso: app.interviewAt?.toISOString() ?? null,
         interviewRound: app.interviewRound,
         draft: buildFollowUpDraft(app, profile),
       };
@@ -294,11 +279,19 @@ export default async function PipelineRadarPage() {
 
       {metrics.activeTotal > 0 ? (
         <Card>
-          <CardHeader>
-            <CardTitle>Pipeline funnel</CardTitle>
-            <CardDescription>
-              Distribution across active applications right now.
-            </CardDescription>
+          <CardHeader className="flex flex-row items-start justify-between gap-2">
+            <div>
+              <CardTitle>Pipeline funnel</CardTitle>
+              <CardDescription>
+                Distribution across active applications right now.
+              </CardDescription>
+            </div>
+            <Link
+              href="/applications/analytics"
+              className={buttonVariants({ variant: "ghost", size: "xs" })}
+            >
+              View full Analytics →
+            </Link>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <div

@@ -561,21 +561,37 @@ export function ApplicationForm({
         <div className="flex flex-col gap-2">
           <Label htmlFor="resumeId">Resume version</Label>
           {resumeOptions.length > 0 ? (
-            <select
-              id="resumeId"
-              name="resumeId"
-              value={resumeId}
-              onChange={(event) => setResumeId(event.target.value)}
-              className="flex h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-            >
-              <option value="NONE">None</option>
-              {resumeOptions.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label} — {item.fileName}
-                  {item.isDefault ? " (Default)" : ""}
-                </option>
-              ))}
-            </select>
+            <>
+              <input type="hidden" name="resumeId" value={resumeId} />
+              <Select
+                value={resumeId}
+                onValueChange={(next) => {
+                  if (next) setResumeId(next);
+                }}
+              >
+                <SelectTrigger id="resumeId" className="w-full">
+                  <SelectValue>
+                    {(() => {
+                      const selected = resumeOptions.find(
+                        (item) => item.id === resumeId
+                      );
+                      return selected
+                        ? `${selected.label} — ${selected.fileName}${selected.isDefault ? " (Default)" : ""}`
+                        : "None";
+                    })()}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="NONE">None</SelectItem>
+                  {resumeOptions.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.label} — {item.fileName}
+                      {item.isDefault ? " (Default)" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </>
           ) : (
             <p className="text-sm text-muted-foreground">
               No resume uploaded. Add one in Resume settings to attach it here.

@@ -9,7 +9,9 @@ import {
   Bookmark,
   Calendar,
   CalendarPlus,
+  Download,
   ExternalLink,
+  FileText,
   Globe2,
   GripVertical,
   MapPin,
@@ -28,6 +30,7 @@ import { updateApplicationStatus } from "@/app/actions/applications";
 import { ArchiveApplicationButton } from "@/components/archive-application-button";
 import { CompanyAvatar } from "@/components/company-avatar";
 import { DeleteApplicationButton } from "@/components/delete-application-button";
+import { LocalDateTime } from "@/components/local-date-time";
 import { RadarCard, type RadarCardItem } from "@/components/radar-card";
 import { RestoreApplicationButton } from "@/components/restore-application-button";
 import { useToast } from "@/components/toast-provider";
@@ -45,6 +48,7 @@ import {
 import { VisitLink } from "@/components/visit-link";
 import { postingUrl } from "@/lib/job-url";
 import { cn } from "@/lib/utils";
+import { workModeBadgeClass, workModeLabel } from "@/lib/work-mode-meta";
 
 const MAX_QUICK_NOTE_CHARS = 4000;
 const FOCUSABLE_SELECTOR =
@@ -65,37 +69,15 @@ export type BoardCardData = {
   location: string | null;
   workMode: WorkMode | null;
   salaryRange: string | null;
+  resume: { id: string; label: string; fileName: string } | null;
   interviewAt: string | null;
   interviewRound: string | null;
-  interviewLabel: string | null;
   isUpcomingInterview: boolean;
   dateLabel: string;
   archived: boolean;
   radar: RadarCardItem | null;
   notes: BoardNoteItem[];
 };
-
-function workModeLabel(mode: WorkMode): string {
-  switch (mode) {
-    case "REMOTE":
-      return "Remote";
-    case "HYBRID":
-      return "Hybrid";
-    case "ONSITE":
-      return "On-site";
-  }
-}
-
-function workModeBadgeClass(mode: WorkMode): string {
-  switch (mode) {
-    case "REMOTE":
-      return "border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300";
-    case "HYBRID":
-      return "border-sky-500/35 bg-sky-500/10 text-sky-800 dark:text-sky-300";
-    case "ONSITE":
-      return "border-violet-500/35 bg-violet-500/10 text-violet-800 dark:text-violet-300";
-  }
-}
 
 const STAGE_THEME: Record<
   ApplicationStatus,
@@ -497,7 +479,7 @@ export function InteractiveBoard({
 
                   {card.workMode ||
                   card.salaryRange ||
-                  (card.isUpcomingInterview && card.interviewLabel) ? (
+                  (card.isUpcomingInterview && card.interviewAt) ? (
                     <div className="mt-2 flex flex-wrap items-center gap-1">
                       {card.workMode ? (
                         <Badge
@@ -515,17 +497,20 @@ export function InteractiveBoard({
                           {card.salaryRange}
                         </Badge>
                       ) : null}
-                      {card.isUpcomingInterview && card.interviewLabel ? (
+                      {card.isUpcomingInterview && card.interviewAt ? (
                         <Badge
                           variant="outline"
                           className="border-sky-500/35 bg-sky-500/15 text-[10px] text-sky-900 dark:text-sky-200"
                         >
                           <Calendar aria-hidden="true" className="mr-1 size-2.5" />
-                          <span suppressHydrationWarning>
+                          <span>
                             {card.interviewRound
                               ? `${card.interviewRound} · `
                               : ""}
-                            {card.interviewLabel}
+                            <LocalDateTime
+                              iso={card.interviewAt}
+                              variant="compact"
+                            />
                           </span>
                         </Badge>
                       ) : null}
@@ -773,10 +758,11 @@ export function InteractiveBoard({
                 </Link>
               </div>
 
-              {/* Compensation, Location & Work Mode */}
+              {/* Compensation, Location, Work Mode & Resume */}
               {selectedCard.workMode ||
               selectedCard.location ||
-              selectedCard.salaryRange ? (
+              selectedCard.salaryRange ||
+              selectedCard.resume ? (
                 <div className="flex flex-col gap-2">
                   <p className="text-xs font-medium text-muted-foreground">
                     Role details
@@ -803,6 +789,26 @@ export function InteractiveBoard({
                         {selectedCard.salaryRange}
                       </Badge>
                     ) : null}
+                    {selectedCard.resume ? (
+                      <a
+                        href={`/api/resumes/${selectedCard.resume.id}`}
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-full border bg-muted/50 px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                        title={`Download ${selectedCard.resume.fileName}`}
+                      >
+                        <FileText
+                          aria-hidden="true"
+                          className="size-3 shrink-0 text-muted-foreground"
+                        />
+                        <span className="truncate">
+                          {selectedCard.resume.label} (
+                          {selectedCard.resume.fileName})
+                        </span>
+                        <Download
+                          aria-hidden="true"
+                          className="size-3 shrink-0 text-muted-foreground"
+                        />
+                      </a>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
@@ -824,22 +830,10 @@ export function InteractiveBoard({
                     ) : null}
                   </div>
                   <p className="text-sm font-medium text-foreground">
-                    <time
-                      dateTime={selectedCard.interviewAt}
-                      suppressHydrationWarning
-                    >
-                      {new Date(selectedCard.interviewAt).toLocaleString(
-                        "en-US",
-                        {
-                          weekday: "short",
-                          month: "short",
-                          day: "numeric",
-                          year: "numeric",
-                          hour: "numeric",
-                          minute: "2-digit",
-                        }
-                      )}
-                    </time>
+                    <LocalDateTime
+                      iso={selectedCard.interviewAt}
+                      variant="full"
+                    />
                   </p>
                   {selectedCard.location ? (
                     <p className="text-xs text-muted-foreground">
@@ -944,13 +938,11 @@ export function InteractiveBoard({
                         key={note.id}
                         className="rounded-lg border bg-muted/30 p-2.5 text-xs"
                       >
-                        <time
-                          dateTime={note.createdAt}
-                          suppressHydrationWarning
+                        <LocalDateTime
+                          iso={note.createdAt}
+                          variant="compact"
                           className="text-[11px] text-muted-foreground"
-                        >
-                          {new Date(note.createdAt).toLocaleString()}
-                        </time>
+                        />
                         <p className="mt-1 whitespace-pre-wrap text-sm">
                           {note.body}
                         </p>

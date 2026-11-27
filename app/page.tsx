@@ -2,9 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
   ArrowRight,
+  BarChart3,
   BellRing,
   Briefcase,
   Compass,
+  FileText,
   Kanban,
   Sparkles,
   Wand2,
@@ -20,16 +22,30 @@ const FEATURES = [
   {
     icon: Kanban,
     accent: "text-indigo-600 bg-indigo-500/10 border-indigo-500/20 dark:text-indigo-300",
-    title: "Drag-and-drop Kanban & drawer",
+    title: "Kanban, List & Interview Calendar",
     description:
-      "Move roles across Wishlist, Applied, Interview, Offer, and Rejected with instant slide-over notes and stage controls.",
+      "Track Wishlist through Offer with structured Salary, Location, and Work Mode, slide-over notes, and 1-click .ics interview invites.",
+  },
+  {
+    icon: BarChart3,
+    accent: "text-violet-600 bg-violet-500/10 border-violet-500/20 dark:text-violet-300",
+    title: "Pipeline Analytics",
+    description:
+      "See your conversion funnel, 8-week velocity, ghost rate, work-mode breakdown, and interview rates by resume version.",
   },
   {
     icon: BellRing,
     accent: "text-amber-600 bg-amber-500/10 border-amber-500/20 dark:text-amber-300",
-    title: "Follow-Up Radar & drafts",
+    title: "Follow-Up Radar & Weekly Digest",
     description:
-      "Auto-schedules 7-day and 3-day check-ins, flags ghosted roles at 14+ days, and builds personalized follow-up emails.",
+      "Surfaces upcoming interviews and 14+ day stale roles, drafts tailored check-in emails, and sends an opt-in Monday email digest.",
+  },
+  {
+    icon: FileText,
+    accent: "text-rose-600 bg-rose-500/10 border-rose-500/20 dark:text-rose-300",
+    title: "Multi-Resume Versions",
+    description:
+      "Upload tailored PDF/DOCX resumes, set a default, parse contact details & skills locally without paid AI, and attach versions per role.",
   },
   {
     icon: Compass,
@@ -41,9 +57,9 @@ const FEATURES = [
   {
     icon: Wand2,
     accent: "text-sky-600 bg-sky-500/10 border-sky-500/20 dark:text-sky-300",
-    title: "URL Auto-Import & Chrome Copilot",
+    title: "URL Auto-Import & Chrome v2.1",
     description:
-      "Parse your PDF/DOCX resume without paid AI, paste any job URL to auto-fill, or autofill & attach resumes from Chrome.",
+      "Paste any job URL to extract structured fields, or use the Chrome Copilot for live match scores, multi-resume switching, and autofill.",
   },
 ];
 
@@ -101,9 +117,10 @@ export default async function HomePage() {
                 </span>
               </h1>
               <p className="max-w-lg text-base leading-relaxed text-muted-foreground">
-                Track every application on a drag-and-drop board, catch stale
-                leads with Follow-Up Radar, discover skill-matched roles, and
-                autofill forms with the companion Chrome extension.
+                Track every application with structured comp, interviews, and
+                resume versions, measure conversion in Pipeline Analytics, catch
+                stale leads with Follow-Up Radar, and autofill forms with the
+                companion Chrome extension.
               </p>
             </div>
 
@@ -129,7 +146,7 @@ export default async function HomePage() {
           </div>
         </section>
 
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map((feature) => {
             const Icon = feature.icon;
             return (
