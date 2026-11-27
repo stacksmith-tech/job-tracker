@@ -256,7 +256,7 @@ export default async function PipelineRadarPage() {
           </CardHeader>
           <CardContent className="text-[11px] text-muted-foreground sm:text-xs">
             {metrics.submittedCount > 0
-              ? `${metrics.respondedCount}/${metrics.submittedCount} interviewed`
+              ? `${metrics.respondedCount}/${metrics.submittedCount} responded`
               : "Apply to track rate"}
           </CardContent>
         </Card>
