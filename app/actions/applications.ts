@@ -266,7 +266,7 @@ export async function createApplication(
     await createApplicationRecord(userId, { ...parsed.data, resumeId });
   } catch {
     return {
-      error: "Could not save the application. Check that Postgres is running.",
+      error: "Could not save the application right now. Please try again in a moment.",
     };
   }
 

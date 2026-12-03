@@ -87,7 +87,7 @@ export async function signInAction(
   } catch (error) {
     console.error("Sign-in failed", error);
     return {
-      error: "Could not sign in right now. Check that Postgres is running.",
+      error: "Could not sign in right now. Please try again in a moment.",
       values: { email },
     };
   }
@@ -166,7 +166,7 @@ export async function signUpAction(
 
     console.error("Sign-up failed", error);
     return {
-      error: "Could not create your account right now. Check that Postgres is running.",
+      error: "Could not create your account right now. Please try again in a moment.",
       values: { name: name ?? "", email },
     };
   }

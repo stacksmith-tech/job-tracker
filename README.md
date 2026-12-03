@@ -1,81 +1,101 @@
 # Job Tracker
 
-A full-stack job search workspace built with Next.js 16, Prisma, and PostgreSQL: interactive Kanban board, multi-resume version tracking, structured comp/location/work-mode metadata, interview scheduling with `.ics` export, pipeline analytics, live US job discovery, follow-up radar with weekly email digests, paste-URL auto-import, and a companion Chrome extension.
+Full-stack job application tracker built with Next.js 16, Prisma, and PostgreSQL. Keeps applications, interview dates, resume versions, follow-ups, and job leads in one place, with a companion Chrome extension for saving postings and autofilling forms.
 
-**Live app:** [job-tracker-kappa-orpin.vercel.app](https://job-tracker-kappa-orpin.vercel.app)
+Live demo: [job-tracker-kappa-orpin.vercel.app](https://job-tracker-kappa-orpin.vercel.app)
 
-## Features
+## What it does
 
-### Pipeline, Interviews & Workspace
-- **List & Drag-and-Drop Kanban Board** (`/applications`, `/applications/board`) — Track roles across `Wishlist → Applied → Interview → Offer` (plus `Rejected`), drag cards directly between stages, inspect details and attached resumes in a slide-over drawer, and celebrate new offers with confetti.
-- **Structured Salary, Location & Work Mode** — Track `Remote`, `Hybrid`, and `On-site` work modes, location, and salary range across forms, filters, Kanban cards, URL auto-import, CSV round-trip, and Chrome extension saves.
-- **Interview Schedule & `.ics` Calendar Export** — Log interview date/time and round name (rendered in your local timezone), see upcoming interviews highlighted on Radar, and export any interview to Apple Calendar, Google Calendar, or Outlook via `/api/applications/[id]/calendar`.
-- **Weekly Momentum & Goal Bar** — Live progress bar tracking weekly applications against your target goal, active streak, and reply/interview conversion stats.
-- **Notes Timeline & Archiving** (`/applications/[id]`) — Timestamped interview notes per application, plus Archive/Restore views to keep your active board focused.
-- **CSV Round-Trip** — Export active applications (including location, work mode, salary range, and interview schedule) and re-import with safe per-user upsert semantics and template download.
-- **Paste-URL Auto-Import** (`/applications/new`) — Paste any Greenhouse, Lever, Ashby, or career page link to auto-fill company, role, location, work mode, and salary range via JSON-LD / OpenGraph parsing.
+- **List & Kanban board (`/applications`, `/applications/board`)**: Track roles from `Wishlist` through `Applied`, `Interview`, `Offer`, and `Rejected`. Drag cards between columns, open details in a slide-over drawer, archive old roles, and filter by status, work mode (`Remote` / `Hybrid` / `On-site`), or search query.
+- **Structured role details & calendar export (`/applications/[id]`)**: Store location, work mode, salary range, attached resume version, timestamped interview notes, and upcoming interview times. Export scheduled interviews as `.ics` files via `/api/applications/[id]/calendar`.
+- **CSV export & re-import**: Export active applications to CSV and re-import edits or backups. Imports upsert safely per user without overwriting records owned by another account.
+- **URL auto-import (`/applications/new`)**: Paste a Greenhouse, Lever, Ashby, or general career page URL to pre-fill company, role, location, work mode, and salary via API / JSON-LD / OpenGraph metadata.
+- **Pipeline analytics (`/applications/analytics`)**: Conversion funnel with links into filtered application lists, 8-week activity chart, ghost rate and average days-to-interview stats, work-mode split, and interview rate by resume version.
+- **Follow-up radar & weekly digest (`/applications/radar`)**: Surfaces upcoming interviews (next 14 days), overdue follow-ups, and stale applications with snooze, mark-followed-up, and pre-filled check-in email drafts. Opt in from `/settings/profile` for a Monday email digest via Vercel Cron (`/api/cron/weekly-radar`).
+- **Discover jobs & watchlists (`/applications/discover`)**: Aggregates public US/remote listings from Greenhouse/Lever/Ashby company boards, Jobicy, Himalayas, and Remotive (plus optional Indeed/ZipRecruiter/LinkedIn search if `JSEARCH_API_KEY` is set). Save companies to a personal watchlist and log roles in one click.
+- **Multi-resume library & local parsing (`/settings/resume`, `/settings/profile`)**: Upload multiple labeled PDF or `.docx` resumes (up to 5 MB), set a default, attach specific versions to applications, and extract contact info and skills locally using `unpdf` + ZIP XML parsing (no paid AI APIs).
+- **Auth & theme**: Email/password auth with `scrypt` hashing, SHA-256 Postgres session cookies, password reset emails via Resend, in-app password changes, and per-user light/dark mode.
+- **Chrome extension ([`extension/`](extension/README.md))**: Manifest V3 extension for LinkedIn, Indeed, ZipRecruiter, Glassdoor, Greenhouse, Lever, Ashby, Workday, SmartRecruiters, iCIMS, Wellfound, and BuiltIn. Shows resume skill match on job pages, saves or updates tracked roles, autofills forms (including embedded ATS iframes), attaches your selected resume file, and provides 1-click Quick Copy fields.
 
-### Analytics, Discovery & Follow-Up Radar
-- **Pipeline Analytics** (`/applications/analytics`) — Interactive conversion funnel with drill-down links to filtered application lists, 8-week activity velocity chart, ghost rate & average days-to-interview KPIs, work-mode breakdown, and per-resume interview conversion comparison.
-- **Follow-Up Radar & Weekly Email Digest** (`/applications/radar`) — Highlights upcoming interviews over the next 14 days, surfaces overdue follow-ups and ghosted/stale roles with 1-click snooze, mark followed-up, archive, and personalized email drafts. Opt in from `/settings/profile` for an automated Monday morning Weekly Radar Email Digest via Vercel Cron (`/api/cron/weekly-radar`).
-- **Discover Jobs** (`/applications/discover`) — Live English & US postings from **US Tech Hubs** (Stripe, Cloudflare, Discord, Figma, Coinbase, Anthropic, Datadog, Linear), **Jobicy (US Remote)**, **Himalayas**, **Remotive**, plus optional **Indeed / ZipRecruiter / LinkedIn** search via `JSEARCH_API_KEY`.
-  - Filter by **Source** dropdown, **City / US Metro** selector (with custom city search and metro aliases), **Remote only**, and **Best match / Newest** sorting.
-  - Save favorite companies to **My Watchlist** to track their public Greenhouse, Lever, and Ashby boards.
-  - 1-click **Save to Wishlist** or **Apply & Log**.
+## Design notes
 
-### Multi-Resume Library, Profile & Auth
-- **Multi-Resume Versions & Local Parsing** (`/settings/resume`, `/settings/profile`) — Upload and label multiple PDF or `.docx` resumes (up to 5 MB each on Vercel Blob), choose a default, attach specific versions to each application, and extract contact details, skills, headline, and summary from any version using deterministic parsing (no LLM or paid AI keys required).
-- **Custom Email & Password Auth** — `scrypt` password hashing, SHA-256 Postgres session cookies, live password-strength checklist, self-service password reset emails via Resend (`/forgot-password`, `/reset-password`), and in-app password updates.
-- **Per-User Theme & Responsive Nav** — Light mode default with per-account Dark Mode preference persisted in Postgres, plus mobile/tablet responsive navigation.
+- **No LLM required for resume parsing**: Parsing runs locally with heuristics (`unpdf` for PDFs, `jszip` for `.docx`). It stays free and private, and the UI always asks you to review and confirm extracted fields before saving.
+- **Per-user data isolation**: Every Server Action and API route scopes queries by the authenticated user ID, and the Vitest suite exercises isolation directly against a real Postgres test database.
+- **Local vs. serverless storage**: Resumes write to `./uploads` during local dev and to Vercel Blob (`resumes/<userId>/<uuid>.pdf|docx`) on Vercel. Downloads always go through an authenticated route handler (`/api/resumes/[id]`).
+- **Round-trip CSV**: Exports include IDs and structured fields so you can edit in a spreadsheet or restore a backup without duplicating rows.
 
-### Chrome Extension Companion (v2.1)
-Located in [`extension/`](extension/README.md) (Manifest V3):
-- **Floating On-Page Copilot + Live Resume Match %** on LinkedIn Jobs, Indeed, ZipRecruiter, Glassdoor, Greenhouse, Lever, Ashby, Workday, SmartRecruiters, iCIMS, Wellfound, and BuiltIn.
-- **Multi-Resume Selector + 1-Click Iframe-Aware Autofill** — Switch between your stored resume versions right from the extension, fill form inputs, `<select>` dropdowns, and work auth/sponsorship fields across main pages and embedded ATS iframes, and auto-attach the chosen PDF/DOCX into file upload inputs.
-- **Structured Save, Notes & Status Updates** — Save postings with extracted location, work mode, salary range, and attached resume version, bump statuses (`WISHLIST` → `APPLIED` → `INTERVIEW` → `OFFER`), and open roles directly in Job Tracker.
-- **Quick Copy Tab & Dark Mode** — 1-click copy chips for every profile field on stubborn portals like Workday.
+## Tech stack
 
-## Tech Stack
+- **Frontend / Framework**: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, shadcn/ui (`@base-ui/react`), Lucide
+- **Database**: PostgreSQL + Prisma 6
+- **Auth & Email**: Custom Postgres sessions (`scrypt` + SHA-256), `proxy.ts` route guard, Resend
+- **Storage & Cron**: Local disk (dev) / Vercel Blob (prod), Vercel Cron (`vercel.json`)
+- **Extension**: Chrome Manifest V3
+- **Tests**: Vitest 3
 
-| Layer | Technology |
+## Local development
+
+Requires **Node.js 20+** and **Docker** (for local Postgres).
+
+```bash
+git clone https://github.com/stacksmith-tech/job-tracker.git
+cd job-tracker
+npm install
+
+# Start local Postgres on localhost:5432
+docker compose up -d
+
+# Create local env file
+cp .env.example .env.local
+
+# Push schema and run dev server
+npx prisma db push
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000) and sign up. Without `RESEND_API_KEY`, password reset links and digest previews print to the terminal, and uploaded resumes save to `./uploads`.
+
+### Scripts
+
+```bash
+npm run lint    # ESLint
+npm test        # Vitest suite (uses local job_tracker_test DB)
+npm run seed    # Seed sample roles for SEED_USER_EMAIL in .env.local (local DB only)
+npm run build   # prisma generate + next build
+```
+
+## Environment variables
+
+See [`.env.example`](.env.example) for the full template.
+
+| Variable | Notes |
 |---|---|
-| Framework | Next.js 16 App Router, React 19, TypeScript |
-| Styling | Tailwind CSS v4, shadcn/ui (`@base-ui/react`), Lucide icons |
-| Auth & Email | Custom Postgres sessions (`scrypt` + SHA-256), `proxy.ts` guard, Resend |
-| Database | Prisma 6 + PostgreSQL (Neon) |
-| File Storage | Vercel Blob (`resumes/<userId>/<uuid>.pdf\|docx`) |
-| Automation | Vercel Cron (`vercel.json` → `GET /api/cron/weekly-radar`) |
-| Extension | Chrome Manifest V3 (Service Worker, Shadow DOM Copilot, `allFrames` scripting) |
-| Testing | Vitest 3 |
+| `DATABASE_URL` | **Required.** Pooled Postgres URL for runtime queries |
+| `DATABASE_URL_UNPOOLED` | Optional (CLI only). Direct Postgres URL used manually for `prisma db push` on serverless Postgres |
+| `BLOB_READ_WRITE_TOKEN` | **Required on Vercel.** Vercel Blob token for resume storage (configure the Blob store as **Private**) |
+| `RESEND_API_KEY` | Optional. Enables password reset and weekly digest emails via Resend |
+| `EMAIL_FROM` | Optional. Verified sender address for Resend emails |
+| `APP_URL` | Optional. Base URL for links in emails (auto-detected on Vercel) |
+| `CRON_SECRET` | Optional. Bearer token protecting `GET /api/cron/weekly-radar` (Monday 14:00 UTC) |
+| `JSEARCH_API_KEY` | Optional. RapidAPI JSearch key to add Indeed/ZipRecruiter/LinkedIn results in Discover |
 
-## Deployment & Environment Variables
-
-Deployed on **Vercel** with **Neon PostgreSQL**, **Vercel Blob**, and **Vercel Cron**. See `.env.example` for the full template.
-
-| Variable | Purpose |
-|---|---|
-| `DATABASE_URL` | **Required.** Pooled PostgreSQL connection string for runtime queries |
-| `DATABASE_URL_UNPOOLED` | Direct PostgreSQL connection string for `prisma db push` |
-| `BLOB_READ_WRITE_TOKEN` | **Required.** Vercel Blob token for resume uploads & downloads |
-| `RESEND_API_KEY` | Optional. Enables password reset emails and Weekly Radar Digests via Resend |
-| `EMAIL_FROM` | Optional. Sender address for password reset and weekly digest emails |
-| `APP_URL` | Optional. Explicit base URL for email links (auto-detected on Vercel) |
-| `CRON_SECRET` | Optional. Bearer secret protecting Vercel Cron at `GET /api/cron/weekly-radar` (Monday 14:00 UTC) |
-| `JSEARCH_API_KEY` | Optional. RapidAPI JSearch key to unlock live Indeed/ZipRecruiter/LinkedIn search in Discover |
-
-## Project Layout
+## Project layout
 
 ```
-app/                         App Router pages, layouts, loading/error boundaries, and route handlers
+app/                         App Router pages, layouts, and route handlers
 app/actions/                 Auth-scoped Server Actions
-app/api/applications/[id]/   Authenticated .ics calendar export endpoint
-app/api/cron/weekly-radar/   Vercel Cron endpoint for Weekly Radar Email Digests
-app/api/extension/           Bearer-token REST API for Chrome Extension v2.1 (profile, applications, resumes)
+app/api/applications/[id]/   Authenticated .ics calendar export
+app/api/cron/weekly-radar/   Weekly radar digest cron endpoint
+app/api/extension/           Bearer-token REST endpoints for the Chrome extension
 app/api/resumes/             Authenticated resume download route
-components/                  UI shell, Kanban board, Analytics dashboard, Discover feed, Radar, auth forms, shadcn/ui
-extension/                   Chrome Manifest V3 Companion Extension v2.1
-lib/                         Auth/sessions, analytics, job feeds & matcher, resume parser, CSV, pipeline radar, weekly digest, .ics
-prisma/schema.prisma         User, Session, PasswordResetToken, Application, ApplicationNote, Resume, Profile, WatchedCompany, ApiToken
-proxy.ts                     Next.js 16 session route guard
-vercel.json                  Vercel Cron schedule (Monday 14:00 UTC weekly digest)
+components/                  Board, analytics, discover, radar, forms, and UI primitives
+extension/                   Chrome Manifest V3 extension
+lib/                         Auth, analytics, job feeds/matcher, resume parser, CSV, radar, .ics
+prisma/schema.prisma         Database schema
+proxy.ts                     Next.js 16 route guard & security headers
+vercel.json                  Vercel Cron schedule
 ```
+
+## License
+
+[MIT](LICENSE)

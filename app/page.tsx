@@ -57,9 +57,9 @@ const FEATURES = [
   {
     icon: Wand2,
     accent: "text-sky-600 bg-sky-500/10 border-sky-500/20 dark:text-sky-300",
-    title: "URL Auto-Import & Chrome v2.1",
+    title: "URL Auto-Import & Chrome Extension",
     description:
-      "Paste any job URL to extract structured fields, or use the Chrome Copilot for live match scores, multi-resume switching, and autofill.",
+      "Paste any job URL to extract structured fields, or use the Chrome extension for live match scores, multi-resume switching, and autofill.",
   },
 ];
 
